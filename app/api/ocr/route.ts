@@ -6,6 +6,7 @@ import { checkRateLimit, ocrRateLimiter, getClientIP } from '@/app/lib/security/
 import { fileUploadSchema } from '@/app/lib/security/validation';
 import { logServerAuditEvent, AuditEventType } from '@/app/lib/security/audit';
 import { sanitizeFileName } from '@/app/lib/security/validation';
+import { preprocessImageForOCR, imageToBase64 } from '@/app/lib/image/preprocess';
 
 export async function POST(request: NextRequest) {
   try {
@@ -97,7 +98,12 @@ export async function POST(request: NextRequest) {
       true
     );
 
-    return NextResponse.json(result);
+    // 座標情報も含めて返す
+    return NextResponse.json({
+      text: result.text,
+      confidence: result.confidence,
+      annotations: result.annotations || [],
+    });
   } catch (error) {
     console.error('OCR API Error:', error);
     

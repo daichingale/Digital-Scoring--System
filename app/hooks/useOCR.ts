@@ -43,6 +43,7 @@ export function useOCR(): UseOCRReturn {
 
           const data = await response.json();
           setIsProcessing(false);
+          // 座標情報も返す（オプション）
           return data.text;
         }
       } catch (err) {

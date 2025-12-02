@@ -6,6 +6,7 @@
 export interface OCRResult {
   text: string;
   confidence: number;
+  annotations?: any[]; // Google Cloud Vision APIの座標情報
 }
 
 /**
@@ -52,15 +53,23 @@ export async function recognizeTextWithGoogleCloud(
   }
 
   const data = await response.json();
-  const textAnnotation = data.responses[0]?.textAnnotations?.[0];
+  const responseData = data.responses[0];
+  const textAnnotation = responseData?.textAnnotations?.[0];
 
   if (!textAnnotation) {
-    return { text: '', confidence: 0 };
+    return { text: '', confidence: 0, annotations: [] };
   }
+
+  // 座標情報を含む全アノテーションを取得（最初の要素は全体テキストなので除外）
+  const annotations = responseData?.textAnnotations?.slice(1) || [];
 
   return {
     text: textAnnotation.description || '',
     confidence: 1.0, // Google Cloud Vision APIは信頼度を返さないため1.0を返す
+    annotations: annotations.map((ann: any) => ({
+      description: ann.description,
+      boundingPoly: ann.boundingPoly,
+    })),
   };
 }
 

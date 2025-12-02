@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { useOCR } from '@/app/hooks/useOCR';
 import { useScoringStore, ScoringImage } from '@/app/store/scoringStore';
+import { useSettingsStore } from '@/app/store/settingsStore';
 import { AutoScoringPanel } from './AutoScoringPanel';
 
 interface ImageViewerProps {
@@ -30,7 +31,31 @@ export function ImageViewer({ image }: ImageViewerProps) {
   const handleOCR = async () => {
     try {
       const text = await recognize(image.file);
-      updateImage(image.id, { ocrResult: text, processedAt: new Date() });
+      
+      // OCR座標情報も取得（サーバーサイドOCRの場合）
+      let ocrAnnotations = null;
+      if (useSettingsStore.getState().ocrProvider !== 'tesseract') {
+        try {
+          const formData = new FormData();
+          formData.append('image', image.file);
+          const response = await fetch('/api/ocr', {
+            method: 'POST',
+            body: formData,
+          });
+          if (response.ok) {
+            const data = await response.json();
+            ocrAnnotations = data.annotations || null;
+          }
+        } catch (e) {
+          // 座標情報の取得に失敗しても続行
+        }
+      }
+      
+      updateImage(image.id, {
+        ocrResult: text,
+        processedAt: new Date(),
+        scoringDetails: ocrAnnotations ? { ocrAnnotations } : undefined,
+      });
     } catch (error) {
       console.error('OCR Error:', error);
     }

@@ -75,7 +75,29 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
 
     setIsScoring(true);
     try {
-      const result = autoScore(image.ocrResult, template, strictMode);
+      // レイアウト情報を取得（image.notesに保存されている）
+      let layoutInfo = null;
+      if (image.notes) {
+        try {
+          const parsed = JSON.parse(image.notes);
+          if (parsed.layoutType === 'question-layout' && parsed.normalizedBoxes) {
+            layoutInfo = parsed;
+          }
+        } catch (e) {
+          // レイアウト情報のパースに失敗した場合は無視
+        }
+      }
+
+      // OCR座標情報を取得（scoringDetailsに保存されている可能性がある）
+      const ocrAnnotations = image.scoringDetails?.ocrAnnotations || null;
+
+      const result = autoScore(
+        image.ocrResult,
+        template,
+        strictMode,
+        ocrAnnotations,
+        layoutInfo
+      );
       recalcAndSave(result);
     } catch (error) {
       console.error('Auto scoring error:', error);
@@ -169,6 +191,7 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
                     <th className="px-4 py-2 text-left">正解</th>
                     <th className="px-4 py-2 text-left">解答</th>
                     <th className="px-4 py-2 text-center">判定</th>
+                    <th className="px-4 py-2 text-center">信頼度</th>
                     <th className="px-4 py-2 text-right">得点</th>
                   </tr>
                 </thead>
@@ -232,6 +255,28 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
                           >
                             {result.isCorrect ? '○' : '×'}
                           </button>
+                        </td>
+                        <td className="px-4 py-2 text-center">
+                          {result.confidence !== undefined && (
+                            <div className="flex flex-col items-center gap-1">
+                              <span
+                                className={`text-xs font-medium ${
+                                  result.confidence >= 0.9
+                                    ? 'text-green-600 dark:text-green-400'
+                                    : result.confidence >= 0.7
+                                    ? 'text-yellow-600 dark:text-yellow-400'
+                                    : 'text-red-600 dark:text-red-400'
+                                }`}
+                              >
+                                {Math.round(result.confidence * 100)}%
+                              </span>
+                              {result.similarity !== undefined && result.similarity < result.confidence && (
+                                <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                                  類似度: {Math.round(result.similarity * 100)}%
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-2 text-right">
                           <input
