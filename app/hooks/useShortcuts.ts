@@ -43,16 +43,16 @@ export function useShortcuts() {
     { enableOnFormTags: true }
   );
 
-  // 画像削除
-  useHotkeys(
-    shortcuts.deleteImage,
-    () => {
-      if (currentImageId) {
-        removeImage(currentImageId);
-      }
-    },
-    { enableOnFormTags: true }
-  );
+  // 画像削除 - 無効化（ボタンからのみ削除可能）
+  // useHotkeys(
+  //   shortcuts.deleteImage,
+  //   () => {
+  //     if (currentImageId) {
+  //       removeImage(currentImageId);
+  //     }
+  //   },
+  //   { enableOnFormTags: true }
+  // );
 
   // スコア保存（Ctrl+S）
   useHotkeys(

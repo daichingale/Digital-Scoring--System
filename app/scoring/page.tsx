@@ -11,9 +11,21 @@ import { AuthGuard } from '@/app/components/AuthGuard';
 import { useState } from 'react';
 
 function ScoringPageContent() {
-  const { images, currentImageId, setCurrentImage, updateImage } = useScoringStore();
+  const { images, currentImageId, setCurrentImage, updateImage, removeImage } = useScoringStore();
   const { currentImage, currentIndex, totalImages } = useShortcuts();
   const [viewMode, setViewMode] = useState<'scoring' | 'layout'>('scoring');
+
+  const handleDeleteImage = () => {
+    if (!currentImageId) return;
+    
+    const confirmed = window.confirm(
+      'この画像を削除しますか？\nこの操作は取り消せません。'
+    );
+    
+    if (confirmed) {
+      removeImage(currentImageId);
+    }
+  };
 
   const rotateAll = (delta: number) => {
     images.forEach((img) => {
@@ -91,9 +103,21 @@ function ScoringPageContent() {
         <div className="max-w-6xl mx-auto flex flex-col gap-4 px-4 py-4">
           {/* 上部：画像アップロード */}
           <section className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/80 p-4">
-            <h2 className="text-sm font-semibold mb-2 text-slate-800 dark:text-slate-100">
-              1. 画像をアップロード
-            </h2>
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                1. 画像をアップロード
+              </h2>
+              {currentImageId && (
+                <button
+                  type="button"
+                  onClick={handleDeleteImage}
+                  className="px-2 py-1 text-[10px] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 border border-red-300 dark:border-red-700 rounded transition-colors"
+                  title="現在の画像を削除"
+                >
+                  画像を削除
+                </button>
+              )}
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
               テスト用紙のスキャン画像や写真をここにドラッグ＆ドロップ、またはクリックして選択します。
             </p>
