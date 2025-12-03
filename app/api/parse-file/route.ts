@@ -39,6 +39,15 @@ export async function POST(request: NextRequest) {
     if (fileType === 'application/pdf' || fileName.endsWith('.pdf')) {
       const data = await pdfParse(buffer);
       text = data.text;
+      // デバッグ用: 抽出されたテキストの一部をログに出力
+      console.log(`[PDF Parse] Extracted text length: ${text.length}`);
+      console.log(`[PDF Parse] First 1000 chars:`, text.substring(0, 1000));
+      
+      // テキストが少ない、または解答らしき内容が見つからない場合
+      // 画像として埋め込まれている可能性がある（PythonバックエンドのOCRが必要）
+      if (text.length < 100 || !/問|解答|答え|答/i.test(text)) {
+        console.log('[PDF Parse] Text extraction insufficient. Image-based PDF may require Python backend OCR.');
+      }
     }
     // Word
     else if (

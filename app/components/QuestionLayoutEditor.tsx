@@ -3,86 +3,271 @@
 import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { useAnswerTemplateStore } from '@/app/store/answerTemplateStore';
-import { useScoringStore, ScoringImage } from '@/app/store/scoringStore';
-
-interface QuestionBox {
-  id: string;
-  majorNumber?: number;
-  questionNumber: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import { useScoringStore, ScoringImage, QuestionBox as ScoringQuestionBox } from '@/app/store/scoringStore';
+import { useLayoutTemplateStore, NormalizedBox } from '@/app/store/layoutTemplateStore';
+import { useSession } from 'next-auth/react';
+import { useUserData } from '@/app/hooks/useUserData';
+import { useSettingsStore } from '@/app/store/settingsStore';
+import { useRouter } from 'next/navigation';
 
 interface QuestionLayoutEditorProps {
   image: ScoringImage;
+  readOnly?: boolean;
+  isPositionAdjustMode?: boolean; // 位置調整モード（枠は固定、画像のみ移動可能）
+  templateImage?: ScoringImage; // 見本画像（位置調整モードで枠を表示するため）
 }
 
-export function QuestionLayoutEditor({ image }: QuestionLayoutEditorProps) {
+type QuestionBox = ScoringQuestionBox;
+
+export function QuestionLayoutEditor({ 
+  image, 
+  readOnly = false, 
+  isPositionAdjustMode = false,
+  templateImage 
+}: QuestionLayoutEditorProps) {
   const { getCurrentTemplate } = useAnswerTemplateStore();
-  const { updateImage } = useScoringStore();
-  const [questionBoxes, setQuestionBoxes] = useState<QuestionBox[]>([]);
+  const { updateImage, images } = useScoringStore();
+  const currentImage = images.find((img) => img.id === image.id) || image;
+  
+  // 位置調整モードでは見本画像の枠を使用、そうでなければ現在の画像の枠を使用
+  const questionBoxes = isPositionAdjustMode && templateImage
+    ? (templateImage.questionBoxes || [])
+    : (currentImage.questionBoxes || []);
+  
   const [selectedBox, setSelectedBox] = useState<string | null>(null);
   const [selectedBoxes, setSelectedBoxes] = useState<Set<string>>(new Set());
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 }); // 画像座標系でのドラッグ開始位置
   const [isResizing, setIsResizing] = useState(false);
   const [isAutoDetecting, setIsAutoDetecting] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
-  const [selectionStart, setSelectionStart] = useState<{ x: number; y: number } | null>(null);
-  const [selectionEnd, setSelectionEnd] = useState<{ x: number; y: number } | null>(null);
+  const [selectionStart, setSelectionStart] = useState<{ x: number; y: number } | null>(null); // 画像座標系
+  const [selectionEnd, setSelectionEnd] = useState<{ x: number; y: number } | null>(null); // 画像座標系
   const [isCreatingBox, setIsCreatingBox] = useState(false);
-  const [creatingBoxStart, setCreatingBoxStart] = useState<{ x: number; y: number } | null>(null);
+  const [creatingBoxStart, setCreatingBoxStart] = useState<{ x: number; y: number } | null>(null); // 画像座標系
   const [editingBoxId, setEditingBoxId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState<string>('');
   const [editingError, setEditingError] = useState<string>('');
   const [copiedBoxes, setCopiedBoxes] = useState<QuestionBox[]>([]);
   const [pasteOffset, setPasteOffset] = useState({ x: 0, y: 0 });
+  const [isAdjustingPosition, setIsAdjustingPosition] = useState(isPositionAdjustMode); // 位置補正モード（プロップから初期化）
+  const [imageDragStart, setImageDragStart] = useState<{ x: number; y: number } | null>(null); // 画像ドラッグ開始位置（コンテナ座標系）
+  
+  // 位置調整モードが変更されたら内部状態を更新
+  useEffect(() => {
+    setIsAdjustingPosition(isPositionAdjustMode);
+  }, [isPositionAdjustMode]);
   const lastClickTimeRef = useRef<number>(0);
   const lastClickPositionRef = useRef<{ x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [previewCrops, setPreviewCrops] = useState<
-    Array<{
-      id: string;
-      majorNumber?: number;
-      questionNumber: number;
-      imageBase64: string;
-    }>
-  >([]);
+  const previewSectionRef = useRef<HTMLDivElement>(null);
+  
+  const { data: session } = useSession();
   const template = getCurrentTemplate();
+  const { saveTemplate, getTemplate, templates, currentTemplateId, setCurrentTemplate } = useLayoutTemplateStore();
+  const userId = (session?.user as any)?.id || null;
+  const { filterByUser } = useUserData();
+  const { shortcuts } = useSettingsStore();
+  const router = useRouter();
+  
+  // 画像の表示情報を取得（コンテナ内での画像の実際の位置とサイズ）
+  const getImageDisplayInfo = () => {
+    const container = containerRef.current;
+    if (!container) return null;
+
+    const rect = container.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+
+    const imgElement = container.querySelector('img');
+    if (!imgElement) return null;
+
+    const naturalWidth = imgElement.naturalWidth || imgElement.width;
+    const naturalHeight = imgElement.naturalHeight || imgElement.height;
+    
+    if (!naturalWidth || !naturalHeight) return null;
+
+    // object-contain の場合の計算
+    const containerAspect = rect.width / rect.height;
+    const imageAspect = naturalWidth / naturalHeight;
+    
+    let imageDisplayWidth: number;
+    let imageDisplayHeight: number;
+    let imageOffsetX: number;
+    let imageOffsetY: number;
+
+    if (imageAspect > containerAspect) {
+      imageDisplayWidth = rect.width;
+      imageDisplayHeight = rect.width / imageAspect;
+      imageOffsetX = 0;
+      imageOffsetY = (rect.height - imageDisplayHeight) / 2;
+    } else {
+      imageDisplayWidth = rect.height * imageAspect;
+      imageDisplayHeight = rect.height;
+      imageOffsetX = (rect.width - imageDisplayWidth) / 2;
+      imageOffsetY = 0;
+    }
+
+    return {
+      imageDisplayWidth,
+      imageDisplayHeight,
+      imageOffsetX,
+      imageOffsetY,
+      containerWidth: rect.width,
+      containerHeight: rect.height,
+      naturalWidth,
+      naturalHeight,
+    };
+  };
+
+  // コンテナ座標（マウスイベントの座標）を画像座標に変換
+  const containerToImageCoords = (containerX: number, containerY: number) => {
+    const info = getImageDisplayInfo();
+    if (!info) return { x: 0, y: 0 };
+    const imageX = containerX - info.imageOffsetX;
+    const imageY = containerY - info.imageOffsetY;
+    return {
+      x: Math.max(0, Math.min(imageX, info.imageDisplayWidth)),
+      y: Math.max(0, Math.min(imageY, info.imageDisplayHeight)),
+    };
+  };
+
+  // 画像座標をコンテナ座標に変換
+  const imageToContainerCoords = (imageX: number, imageY: number) => {
+    const info = getImageDisplayInfo();
+    if (!info) return { x: imageX, y: imageY };
+    return {
+      x: imageX + info.imageOffsetX,
+      y: imageY + info.imageOffsetY,
+    };
+  };
+
+  // 正規化座標から表示用のコンテナ座標に変換（位置補正オフセットを考慮）
+  const getDisplayBoxes = (): Array<QuestionBox & { 
+    x: number; 
+    y: number; 
+    width: number; 
+    height: number;
+    imageX: number;
+    imageY: number;
+  }> => {
+    const info = getImageDisplayInfo();
+    if (!info || questionBoxes.length === 0) return [];
+    
+    // 位置補正オフセット
+    const offset = currentImage.layoutOffset || { x: 0, y: 0 };
+    
+    // 位置調整モードではピクセル単位、通常モードでは正規化座標から計算
+    let offsetX: number;
+    let offsetY: number;
+    if (isPositionAdjustMode) {
+      // ピクセル単位で保存されている場合
+      offsetX = offset.x || 0;
+      offsetY = offset.y || 0;
+    } else {
+      // 正規化座標から計算
+      offsetX = (offset.x || 0) * info.imageDisplayWidth;
+      offsetY = (offset.y || 0) * info.imageDisplayHeight;
+    }
+    
+    return questionBoxes.map((box) => {
+      // 位置調整モードでは、枠の位置は見本のまま（オフセットを適用しない）
+      // 通常モードでは、オフセットを適用
+      const imageX = box.xNorm * info.imageDisplayWidth + (isAdjustingPosition || isPositionAdjustMode ? 0 : offsetX);
+      const imageY = box.yNorm * info.imageDisplayHeight + (isAdjustingPosition || isPositionAdjustMode ? 0 : offsetY);
+      const width = box.widthNorm * info.imageDisplayWidth;
+      const height = box.heightNorm * info.imageDisplayHeight;
+      
+      return {
+        ...box,
+        x: imageX + info.imageOffsetX,
+        y: imageY + info.imageOffsetY,
+        width,
+        height,
+        imageX: box.xNorm * info.imageDisplayWidth, // 見本の位置（オフセットなし）
+        imageY: box.yNorm * info.imageDisplayHeight,
+      };
+    });
+  };
+  
+  const displayBoxes = getDisplayBoxes();
+
+  // 正規化座標でquestionBoxesを更新
+  const updateQuestionBoxes = (updater: (boxes: QuestionBox[]) => QuestionBox[]) => {
+    const newBoxes = updater(questionBoxes);
+    updateImage(image.id, { questionBoxes: newBoxes });
+  };
+
+  // 画像座標から正規化座標に変換
+  const imageToNormalized = (imageX: number, imageY: number, width: number, height: number) => {
+    const info = getImageDisplayInfo();
+    if (!info) return { xNorm: 0, yNorm: 0, widthNorm: 0, heightNorm: 0 };
+    
+    return {
+      xNorm: Math.max(0, Math.min(1, imageX / info.imageDisplayWidth)),
+      yNorm: Math.max(0, Math.min(1, imageY / info.imageDisplayHeight)),
+      widthNorm: Math.max(0.01, Math.min(1, width / info.imageDisplayWidth)),
+      heightNorm: Math.max(0.01, Math.min(1, height / info.imageDisplayHeight)),
+    };
+  };
+
+  // ショートカットキーのマッチング
+  const matchesShortcut = (e: KeyboardEvent | React.KeyboardEvent, shortcut: string) => {
+    const parts = shortcut.toLowerCase().split('+');
+    const key = parts[parts.length - 1].trim();
+    const hasCtrl = parts.includes('ctrl') || parts.includes('cmd') || parts.includes('meta');
+    const hasShift = parts.includes('shift');
+    const hasAlt = parts.includes('alt');
+
+    return (
+      e.key.toLowerCase() === key &&
+      (e.ctrlKey || e.metaKey) === hasCtrl &&
+      e.shiftKey === hasShift &&
+      e.altKey === hasAlt
+    );
+  };
 
   // テンプレートから初期ボックスを生成
   useEffect(() => {
-    if (template && questionBoxes.length === 0) {
-      const boxes: QuestionBox[] = template.answers.map((answer, index) => ({
-        id: `box-${index}`,
-        majorNumber: answer.majorNumber,
-        questionNumber: answer.questionNumber,
-        x: 50 + (index % 3) * 200,
-        y: 50 + Math.floor(index / 3) * 100,
-        width: 150,
-        height: 80,
-      }));
-      setQuestionBoxes(boxes);
+    if (template && questionBoxes.length === 0 && !image.notes) {
+      const info = getImageDisplayInfo();
+      if (!info) return;
+      
+      const boxes: QuestionBox[] = template.answers.map((answer, index) => {
+        const defaultX = 50 + (index % 3) * 200;
+        const defaultY = 50 + Math.floor(index / 3) * 100;
+        const defaultWidth = 150;
+        const defaultHeight = 80;
+        
+        const normalized = imageToNormalized(defaultX, defaultY, defaultWidth, defaultHeight);
+        return {
+          id: `box-${index}`,
+          majorNumber: answer.majorNumber,
+          questionNumber: answer.questionNumber,
+          ...normalized,
+        };
+      });
+      updateImage(image.id, { questionBoxes: boxes });
     }
-  }, [template]);
+  }, [template, image.notes, questionBoxes.length]);
 
-  const handleMouseDown = (e: React.MouseEvent, boxId: string, isResize: boolean = false) => {
+  // 枠のマウスダウン処理
+  const handleBoxMouseDown = (e: React.MouseEvent, boxId: string, isResize: boolean = false) => {
     e.stopPropagation();
-    // 問番号編集中の場合はドラッグを無効化
-    if (editingBoxId) return;
+    if (editingBoxId || readOnly) return;
     
-    const box = questionBoxes.find((b) => b.id === boxId);
+    const box = displayBoxes.find((b) => b.id === boxId);
     if (!box) return;
 
     const container = containerRef.current;
     if (!container) return;
 
     const rect = container.getBoundingClientRect();
-    
-    // 複数選択時は、選択中の枠を追加/削除
+    const containerX = e.clientX - rect.left;
+    const containerY = e.clientY - rect.top;
+    const imageCoords = containerToImageCoords(containerX, containerY);
+
+    // Shift/Ctrl/Cmdキーで複数選択
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
       setSelectedBoxes((prev) => {
         const next = new Set(prev);
@@ -100,1303 +285,1058 @@ export function QuestionLayoutEditor({ image }: QuestionLayoutEditorProps) {
       return;
     }
     
-    // 複数選択時は、選択中の枠の一つを基準に移動
-    if (selectedBoxes.has(boxId) && selectedBoxes.size > 1 && !isResize) {
-      setSelectedBox(boxId);
-      setIsDragging(true);
-      setIsResizing(false);
-      
-      const containerX = e.clientX - rect.left;
-      const containerY = e.clientY - rect.top;
-      
-      // 基準枠の左上からの相対位置を記録
-      setDragStart({
-        x: containerX - box.x,
-        y: containerY - box.y,
-      });
-      return;
-    }
-    
     setSelectedBox(boxId);
     setSelectedBoxes(new Set([boxId]));
     setIsDragging(!isResize);
     setIsResizing(isResize);
     
-    // コンテナの相対座標で計算
-    const containerX = e.clientX - rect.left;
-    const containerY = e.clientY - rect.top;
-    
+    // ドラッグ開始位置を画像座標系で記録
     if (isResize) {
-      // リサイズ時は、リサイズハンドルの位置（右下）からの相対位置を記録
+      // リサイズ時：右下角からの相対位置
       setDragStart({
-        x: containerX - (box.x + box.width),
-        y: containerY - (box.y + box.height),
+        x: imageCoords.x - (box.imageX + box.width),
+        y: imageCoords.y - (box.imageY + box.height),
       });
     } else {
-      // ドラッグ時は、枠の左上からの相対位置を記録
+      // ドラッグ時：左上角からの相対位置
       setDragStart({
-        x: containerX - box.x,
-        y: containerY - box.y,
+        x: imageCoords.x - box.imageX,
+        y: imageCoords.y - box.imageY,
       });
     }
   };
 
+  // マウス移動処理
   const handleMouseMove = (e: React.MouseEvent) => {
+    // 位置調整モードでは readOnly でもマウス移動を処理
+    if (readOnly && !isPositionAdjustMode) return;
+    
     const container = containerRef.current;
     if (!container) return;
 
     const rect = container.getBoundingClientRect();
     const containerX = e.clientX - rect.left;
     const containerY = e.clientY - rect.top;
-
-    // 枠作成中（リサイズモードでサイズを調整）
-    if (isCreatingBox && selectedBox) {
-      const creatingBox = questionBoxes.find((b) => b.id === selectedBox);
-      if (creatingBox) {
-        const newWidth = Math.max(10, containerX - creatingBox.x);
-        const newHeight = Math.max(8, containerY - creatingBox.y);
-        
-        setQuestionBoxes((boxes) =>
-          boxes.map((box) =>
-            box.id === selectedBox
-              ? { ...box, width: newWidth, height: newHeight }
-              : box
-          )
-        );
+    
+    // 位置補正モード：画像をドラッグ
+    if ((isAdjustingPosition || isPositionAdjustMode) && isDragging && imageDragStart) {
+      const info = getImageDisplayInfo();
+      if (!info) return;
+      
+      const deltaX = containerX - imageDragStart.x;
+      const deltaY = containerY - imageDragStart.y;
+      
+      // コンテナ座標の変化を画像座標の変化に変換
+      const imageDeltaX = deltaX;
+      const imageDeltaY = deltaY;
+      
+      const currentOffset = currentImage.layoutOffset || { x: 0, y: 0 };
+      
+      // 位置調整モードではピクセル単位、通常モードでは正規化座標
+      if (isPositionAdjustMode) {
+        // ピクセル単位で保存
+        updateImage(image.id, {
+          layoutOffset: {
+            x: (currentOffset.x || 0) + imageDeltaX,
+            y: (currentOffset.y || 0) + imageDeltaY,
+          },
+        });
+      } else {
+        // 正規化座標で保存
+        const newOffsetX = (currentOffset.x || 0) + imageDeltaX / info.imageDisplayWidth;
+        const newOffsetY = (currentOffset.y || 0) + imageDeltaY / info.imageDisplayHeight;
+        updateImage(image.id, {
+          layoutOffset: {
+            x: Math.max(-1, Math.min(1, newOffsetX)),
+            y: Math.max(-1, Math.min(1, newOffsetY)),
+          },
+        });
       }
+      
+      setImageDragStart({ x: containerX, y: containerY });
+      return;
+    }
+    
+    const imageCoords = containerToImageCoords(containerX, containerY);
+    const imageX = imageCoords.x;
+    const imageY = imageCoords.y;
+
+    // 枠作成中
+    if (isCreatingBox && selectedBox && creatingBoxStart) {
+      const info = getImageDisplayInfo();
+      if (!info) return;
+      
+      const newWidth = Math.max(20, imageX - creatingBoxStart.x);
+      const newHeight = Math.max(20, imageY - creatingBoxStart.y);
+      const maxWidth = info.imageDisplayWidth - creatingBoxStart.x;
+      const maxHeight = info.imageDisplayHeight - creatingBoxStart.y;
+      const clampedWidth = Math.min(newWidth, maxWidth);
+      const clampedHeight = Math.min(newHeight, maxHeight);
+      
+      const normalized = imageToNormalized(
+        creatingBoxStart.x,
+        creatingBoxStart.y,
+        clampedWidth,
+        clampedHeight
+      );
+      
+      updateQuestionBoxes((boxes) =>
+        boxes.map((box) =>
+          box.id === selectedBox ? { ...box, ...normalized } : box
+        )
+      );
       return;
     }
 
     // 矩形選択中
     if (isSelecting && selectionStart) {
-      setSelectionEnd({ x: containerX, y: containerY });
+      setSelectionEnd({ x: imageX, y: imageY });
       return;
     }
 
     // 複数選択時の移動
     if (selectedBoxes.size > 1 && isDragging && !isResizing) {
-      // 基準枠（selectedBox）の位置を基準に移動
-      const baseBox = questionBoxes.find((b) => b.id === selectedBox);
-      if (baseBox) {
-        const newBaseX = containerX - dragStart.x;
-        const newBaseY = containerY - dragStart.y;
-        const deltaX = newBaseX - baseBox.x;
-        const deltaY = newBaseY - baseBox.y;
+      const baseBox = displayBoxes.find((b) => b.id === selectedBox);
+      if (!baseBox) return;
+      
+      const info = getImageDisplayInfo();
+      if (!info) return;
+      
+      const newBaseX = imageX - dragStart.x;
+      const newBaseY = imageY - dragStart.y;
+      const deltaX = newBaseX - baseBox.imageX;
+      const deltaY = newBaseY - baseBox.imageY;
 
-        setQuestionBoxes((boxes) =>
-          boxes.map((box) => {
-            if (!selectedBoxes.has(box.id)) return box;
-            
-            const newX = Math.max(0, Math.min(box.x + deltaX, rect.width - box.width));
-            const newY = Math.max(0, Math.min(box.y + deltaY, rect.height - box.height));
-            
-            return {
-              ...box,
-              x: newX,
-              y: newY,
-            };
-          })
-        );
-      }
+      updateQuestionBoxes((boxes) =>
+        boxes.map((box) => {
+          if (!selectedBoxes.has(box.id)) return box;
+          
+          const displayBox = displayBoxes.find((b) => b.id === box.id);
+          if (!displayBox) return box;
+          
+          const newImageX = Math.max(0, Math.min(displayBox.imageX + deltaX, info.imageDisplayWidth - displayBox.width));
+          const newImageY = Math.max(0, Math.min(displayBox.imageY + deltaY, info.imageDisplayHeight - displayBox.height));
+          
+          const normalized = imageToNormalized(newImageX, newImageY, displayBox.width, displayBox.height);
+          return { ...box, ...normalized };
+        })
+      );
       return;
     }
 
     // 単一選択時の移動・リサイズ
     if (!selectedBox || (!isDragging && !isResizing)) return;
 
-    const x = containerX - dragStart.x;
-    const y = containerY - dragStart.y;
+    const box = displayBoxes.find((b) => b.id === selectedBox);
+    if (!box) return;
 
-    setQuestionBoxes((boxes) =>
-      boxes.map((box) => {
-        if (box.id !== selectedBox) return box;
-
-        if (isResizing) {
-          // リサイズ時は、リサイズハンドル（右下）の現在位置から新しいサイズを計算
-          const newWidth = Math.max(10, x - box.x);
-          const newHeight = Math.max(8, y - box.y);
-          return {
-            ...box,
-            width: newWidth,
-            height: newHeight,
-          };
-        } else {
-          return {
-            ...box,
-            x: Math.max(0, Math.min(x, rect.width - box.width)),
-            y: Math.max(0, Math.min(y, rect.height - box.height)),
-          };
-        }
-      })
-    );
+    const info = getImageDisplayInfo();
+    if (!info) return;
+    
+    if (isResizing) {
+      // リサイズ
+      const newWidth = Math.max(20, imageX - box.imageX);
+      const newHeight = Math.max(20, imageY - box.imageY);
+      const clampedWidth = Math.min(newWidth, info.imageDisplayWidth - box.imageX);
+      const clampedHeight = Math.min(newHeight, info.imageDisplayHeight - box.imageY);
+      
+      const normalized = imageToNormalized(box.imageX, box.imageY, clampedWidth, clampedHeight);
+      updateQuestionBoxes((boxes) =>
+        boxes.map((b) => (b.id === selectedBox ? { ...b, ...normalized } : b))
+      );
+    } else {
+      // ドラッグ
+      const newImageX = Math.max(0, Math.min(imageX - dragStart.x, info.imageDisplayWidth - box.width));
+      const newImageY = Math.max(0, Math.min(imageY - dragStart.y, info.imageDisplayHeight - box.height));
+      
+      const normalized = imageToNormalized(newImageX, newImageY, box.width, box.height);
+      updateQuestionBoxes((boxes) =>
+        boxes.map((b) => (b.id === selectedBox ? { ...b, ...normalized } : b))
+      );
+    }
   };
 
+  // マウスアップ処理
   const handleMouseUp = () => {
-    setIsDragging(false);
-    setIsResizing(false);
-    
-    // 枠作成を確定（リサイズ終了）
-    if (isCreatingBox && selectedBox) {
-      const creatingBox = questionBoxes.find((b) => b.id === selectedBox);
-      if (creatingBox) {
-        // 最小サイズチェック（10x8px以上）
-        if (creatingBox.width >= 10 && creatingBox.height >= 8) {
-          // 通常のIDに変更（作成確定）
-          const finalId = `box-${Date.now()}`;
-          setQuestionBoxes((boxes) =>
-            boxes.map((box) =>
-              box.id === selectedBox ? { ...box, id: finalId } : box
-            )
-          );
-          setSelectedBox(finalId);
-          setSelectedBoxes(new Set([finalId]));
-        } else {
-          // 最小サイズ未満の場合は削除
-          setQuestionBoxes(questionBoxes.filter((b) => b.id !== selectedBox));
-          setSelectedBox(null);
-          setSelectedBoxes(new Set());
-        }
+    // 位置調整モードでは readOnly でも処理を続行
+    if (readOnly && !isPositionAdjustMode) {
+      // 位置補正モードの終了（位置調整モードの場合）
+      if (isPositionAdjustMode && isDragging) {
+        setIsDragging(false);
+        setImageDragStart(null);
       }
-      
-      setIsCreatingBox(false);
-      setIsResizing(false);
-      setCreatingBoxStart(null);
       return;
     }
     
+    // 位置補正モードの終了
+    if ((isAdjustingPosition || isPositionAdjustMode) && isDragging) {
+      setIsDragging(false);
+      setImageDragStart(null);
+    }
+    
+    // 枠作成を確定
+    if (isCreatingBox && selectedBox && creatingBoxStart) {
+      const info = getImageDisplayInfo();
+      if (info) {
+        const currentBox = questionBoxes.find((b) => b.id === selectedBox);
+        if (currentBox) {
+          const boxWidth = currentBox.widthNorm * info.imageDisplayWidth;
+          const boxHeight = currentBox.heightNorm * info.imageDisplayHeight;
+          
+          if (boxWidth >= 20 && boxHeight >= 20) {
+            const finalId = `box-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+            updateQuestionBoxes((boxes) =>
+              boxes.map((box) => (box.id === selectedBox ? { ...box, id: finalId } : box))
+            );
+            setSelectedBox(finalId);
+            setSelectedBoxes(new Set([finalId]));
+          } else {
+            updateQuestionBoxes((boxes) => boxes.filter((b) => b.id !== selectedBox));
+            setSelectedBox(null);
+            setSelectedBoxes(new Set());
+          }
+        }
+      }
+      setIsCreatingBox(false);
+      setIsResizing(false);
+      setCreatingBoxStart(null);
+    }
+
     // 矩形選択を確定
     if (isSelecting && selectionStart && selectionEnd) {
-      const minX = Math.min(selectionStart.x, selectionEnd.x);
-      const maxX = Math.max(selectionStart.x, selectionEnd.x);
-      const minY = Math.min(selectionStart.y, selectionEnd.y);
-      const maxY = Math.max(selectionStart.y, selectionEnd.y);
-      
-      const boxesInSelection = questionBoxes.filter((box) => {
-        const boxCenterX = box.x + box.width / 2;
-        const boxCenterY = box.y + box.height / 2;
-        return (
-          boxCenterX >= minX &&
-          boxCenterX <= maxX &&
-          boxCenterY >= minY &&
-          boxCenterY <= maxY
-        );
-      });
-      
-      if (boxesInSelection.length > 0) {
-        const selectedIds = new Set(boxesInSelection.map((b) => b.id));
-        setSelectedBoxes(selectedIds);
-        setSelectedBox(boxesInSelection[0].id);
-      } else {
-        setSelectedBoxes(new Set());
-        setSelectedBox(null);
+      const info = getImageDisplayInfo();
+      if (info) {
+        const minX = Math.min(selectionStart.x, selectionEnd.x);
+        const maxX = Math.max(selectionStart.x, selectionEnd.x);
+        const minY = Math.min(selectionStart.y, selectionEnd.y);
+        const maxY = Math.max(selectionStart.y, selectionEnd.y);
+        
+        const boxesInSelection = displayBoxes.filter((box) => {
+          const boxCenterX = box.imageX + box.width / 2;
+          const boxCenterY = box.imageY + box.height / 2;
+          return (
+            boxCenterX >= minX &&
+            boxCenterX <= maxX &&
+            boxCenterY >= minY &&
+            boxCenterY <= maxY
+          );
+        });
+        
+        if (boxesInSelection.length > 0) {
+          const selectedIds = new Set(boxesInSelection.map((b) => b.id));
+          setSelectedBoxes(selectedIds);
+          setSelectedBox(boxesInSelection[0].id);
+        } else {
+          setSelectedBoxes(new Set());
+          setSelectedBox(null);
+        }
       }
       
       setIsSelecting(false);
       setSelectionStart(null);
       setSelectionEnd(null);
     }
+
+    setIsDragging(false);
+    setIsResizing(false);
   };
 
-  const handleAddBox = (x?: number, y?: number) => {
-    const container = containerRef.current;
-    const defaultX = x ?? 50;
-    const defaultY = y ?? 50;
-    
-    // 次の問番号を決定（重複を避ける）
-    const maxNumber = questionBoxes.length > 0
-      ? Math.max(...questionBoxes.map((b) => b.questionNumber))
-      : 0;
-    
-    const newBox: QuestionBox = {
-      id: `box-${Date.now()}`,
-      questionNumber: maxNumber + 1,
-      x: defaultX,
-      y: defaultY,
-      width: 100,
-      height: 40,
-    };
-    setQuestionBoxes([...questionBoxes, newBox]);
-    setSelectedBox(newBox.id);
-  };
+  // ダブルクリックで枠作成
+  const handleDoubleClickStart = (containerX: number, containerY: number) => {
+    if (editingBoxId || isDragging || isResizing || isSelecting || isCreatingBox || readOnly) {
+      return false;
+    }
 
-  // ダブルクリック検知で枠作成を開始（2回目のクリックが押された時点で小さな枠を生成）
-  const handleDoubleClickStart = (x: number, y: number) => {
-    // 編集中やドラッグ中は無視
-    if (editingBoxId || isDragging || isResizing || isSelecting) return;
+    const info = getImageDisplayInfo();
+    if (!info) return false;
 
-    // クリック位置が既存の枠の上かチェック
-    const clickedOnBox = questionBoxes.some((box) => {
+    const imageCoords = containerToImageCoords(containerX, containerY);
+    const imageX = imageCoords.x;
+    const imageY = imageCoords.y;
+
+    // 既存の枠の上かチェック
+    const clickedOnBox = displayBoxes.some((box) => {
       return (
-        x >= box.x &&
-        x <= box.x + box.width &&
-        y >= box.y &&
-        y <= box.y + box.height
+        imageX >= box.imageX &&
+        imageX <= box.imageX + box.width &&
+        imageY >= box.imageY &&
+        imageY <= box.imageY + box.height
       );
     });
 
-    // 既存の枠の上でなければ小さな枠を即座に生成
     if (!clickedOnBox) {
       const maxNumber = questionBoxes.length > 0
         ? Math.max(...questionBoxes.map((b) => b.questionNumber))
         : 0;
       
-      const initialWidth = 100;
+      const initialWidth = 80;
       const initialHeight = 40;
+      const clampedX = Math.max(0, Math.min(imageX, info.imageDisplayWidth - initialWidth));
+      const clampedY = Math.max(0, Math.min(imageY, info.imageDisplayHeight - initialHeight));
       
-      // クリック位置を左上端にする
+      const normalized = imageToNormalized(clampedX, clampedY, initialWidth, initialHeight);
       const newBox: QuestionBox = {
-        id: `box-creating-${Date.now()}`,
+        id: `box-creating-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
         questionNumber: maxNumber + 1,
-        x: x,
-        y: y,
-        width: initialWidth,
-        height: initialHeight,
+        ...normalized,
       };
       
-      setQuestionBoxes([...questionBoxes, newBox]);
+      updateQuestionBoxes((boxes) => [...boxes, newBox]);
       setSelectedBox(newBox.id);
       setSelectedBoxes(new Set([newBox.id]));
       setIsCreatingBox(true);
-      setCreatingBoxStart({ x: newBox.x, y: newBox.y });
-      
-      // ドラッグ開始位置を記録（リサイズ用）
-      setDragStart({
-        x: x - newBox.x,
-        y: y - newBox.y,
-      });
+      setCreatingBoxStart({ x: clampedX, y: clampedY });
       setIsResizing(true);
+      setDragStart({ x: clampedX, y: clampedY });
       
-      // 矩形選択を開始しないようにする
       return true;
     }
     return false;
   };
 
-  const handleDeleteBox = (boxId?: string) => {
-    // 複数選択時は一括削除
-    if (selectedBoxes.size > 1) {
-      const idsToDelete = boxId ? [boxId] : Array.from(selectedBoxes);
-      setQuestionBoxes(questionBoxes.filter((b) => !idsToDelete.includes(b.id)));
+  // 背景クリック処理
+  const handleBackgroundMouseDown = (e: React.MouseEvent) => {
+    // 位置調整モードでは readOnly でも処理を続行
+    if (readOnly && !isPositionAdjustMode) return;
+    
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('[data-box-id]') ||
+      target.closest('[data-resize-handle]') ||
+      editingBoxId ||
+      isCreatingBox
+    ) {
+      return;
+    }
+    
+    e.preventDefault();
+    
+    const container = containerRef.current;
+    if (!container) return;
+    
+    const rect = container.getBoundingClientRect();
+    const containerX = e.clientX - rect.left;
+    const containerY = e.clientY - rect.top;
+    
+    // 位置補正モードの場合、画像をドラッグ
+    if (isAdjustingPosition || isPositionAdjustMode) {
+      setIsDragging(true);
+      setImageDragStart({ x: containerX, y: containerY });
+      return;
+    }
+    
+    const imageCoords = containerToImageCoords(containerX, containerY);
+    
+    // ダブルクリック検知
+    const now = Date.now();
+    const timeSinceLastClick = now - lastClickTimeRef.current;
+    const lastPos = lastClickPositionRef.current;
+    const isDoubleClick = 
+      timeSinceLastClick < 300 &&
+      lastPos &&
+      Math.abs(imageCoords.x - lastPos.x) < 10 &&
+      Math.abs(imageCoords.y - lastPos.y) < 10;
+    
+    if (isDoubleClick) {
+      const handled = handleDoubleClickStart(containerX, containerY);
+      if (handled) {
+        lastClickTimeRef.current = 0;
+        lastClickPositionRef.current = null;
+        return;
+      }
+    }
+    
+    lastClickTimeRef.current = now;
+    lastClickPositionRef.current = { x: imageCoords.x, y: imageCoords.y };
+    
+    // 矩形選択を開始
+    setIsSelecting(true);
+    setSelectionStart({ x: imageCoords.x, y: imageCoords.y });
+    setSelectionEnd({ x: imageCoords.x, y: imageCoords.y });
+    
+    if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
       setSelectedBoxes(new Set());
       setSelectedBox(null);
-    } else {
-      // 単一削除
-      const targetId = boxId || selectedBox;
-      if (!targetId) return;
-      
-      setQuestionBoxes(questionBoxes.filter((b) => b.id !== targetId));
-      if (selectedBox === targetId) {
-        setSelectedBox(null);
-      }
-      setSelectedBoxes(new Set());
     }
-    // 問番号の再割り当ては「問番号を再割り当て」ボタンから手動で実行
   };
 
-  // 問番号を再割り当て（左上から横列順）
-  const renumberBoxes = () => {
-    const sorted = [...questionBoxes].sort((a, b) => {
-      const yDiff = a.y - b.y;
-      if (Math.abs(yDiff) > 20) {
-        return yDiff;
-      }
-      return a.x - b.x;
-    });
-    // 重複を避けながら番号を割り当て
-    const usedNumbers = new Set<number>();
-    const renumbered = sorted.map((box, index) => {
-      let num = index + 1;
-      // 既に使用されている番号の場合は次の番号を探す
-      while (usedNumbers.has(num)) {
-        num++;
-      }
-      usedNumbers.add(num);
-      return {
-        ...box,
-        questionNumber: num,
-      };
-    });
-    setQuestionBoxes(renumbered);
-  };
+  // その他の関数（問番号編集、コピー/ペースト、自動検出など）は既存の実装を維持
+  // ここでは主要な座標変換ロジックのみを修正
 
-  // 問番号編集を開始（ダブルクリック）
+  // 問番号編集
   const handleDoubleClick = (boxId: string) => {
+    if (readOnly) return;
     const box = questionBoxes.find((b) => b.id === boxId);
-    if (!box) return;
-    setEditingBoxId(boxId);
-    setEditingValue(box.questionNumber.toString());
-    setEditingError(''); // エラーをクリア
-    // 次のフレームでフォーカス（React の状態更新を待つ）
-    setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 0);
+    if (box) {
+      setEditingBoxId(boxId);
+      setEditingValue(box.questionNumber.toString());
+      setEditingError('');
+    }
   };
 
-  // 問番号編集を確定（Enter）
-  const handleQuestionNumberConfirm = (boxId: string, skipValidation: boolean = false) => {
-    const num = parseInt(editingValue, 10);
+  const handleQuestionNumberConfirm = (boxId: string) => {
+    if (editingError) return;
+    
+    const num = parseInt(editingValue);
     if (isNaN(num) || num < 1) {
-      // 無効な値の場合は元に戻す
-      const box = questionBoxes.find((b) => b.id === boxId);
-      if (box) {
-        setEditingValue(box.questionNumber.toString());
-        setEditingError('');
-      }
-      // 無効な値の場合は編集モードを維持しない（キャンセル扱い）
-      if (!skipValidation) {
-        setEditingBoxId(null);
-        setEditingValue('');
-        setEditingError('');
-      }
+      setEditingError('1以上の数字を入力してください');
       return;
     }
 
-    // 重複チェック
+    // 現在編集中のボックスの元の問番号を取得
+    const currentBox = questionBoxes.find((b) => b.id === boxId);
+    if (!currentBox) return;
+
+    // 既存の問番号と重複していないかチェック（自分自身は除く）
     const isDuplicate = questionBoxes.some(
       (box) => box.id !== boxId && box.questionNumber === num
     );
+
     if (isDuplicate) {
-      setEditingError(`問番号 ${num} は既に使用されています`);
-      // 編集モードは維持（ユーザーが修正できるように）
+      alert(`問番号 ${num} は既に使用されています。別の番号を入力してください。`);
+      // 元の番号に戻す
+      setEditingValue(currentBox.questionNumber.toString());
+      setEditingError('この問番号は既に使用されています');
       return;
     }
 
-    // バリデーション成功
-    setQuestionBoxes(
-      questionBoxes.map((box) =>
-        box.id === boxId ? { ...box, questionNumber: num } : box
-      )
+    updateQuestionBoxes((boxes) =>
+      boxes.map((box) => (box.id === boxId ? { ...box, questionNumber: num } : box))
     );
+    
     setEditingBoxId(null);
     setEditingValue('');
     setEditingError('');
   };
 
-  // 問番号編集をキャンセル（Esc）
   const handleQuestionNumberCancel = () => {
     setEditingBoxId(null);
     setEditingValue('');
     setEditingError('');
   };
 
-  // コピー処理
+  // コピー/ペースト
   const handleCopy = () => {
-    if (selectedBoxes.size === 0) return;
-    
-    const boxesToCopy = questionBoxes.filter((box) => selectedBoxes.has(box.id));
-    setCopiedBoxes(boxesToCopy);
-    // コピー時に貼り付けオフセットをリセット
-    setPasteOffset({ x: 0, y: 0 });
+    // 複数選択時は複数選択のボックスをコピー、そうでなければ単一選択のボックスをコピー
+    if (selectedBoxes.size > 0) {
+      const boxesToCopy = questionBoxes.filter((b) => selectedBoxes.has(b.id));
+      if (boxesToCopy.length > 0) {
+        setCopiedBoxes(boxesToCopy);
+      }
+    } else if (selectedBox) {
+      const box = questionBoxes.find((b) => b.id === selectedBox);
+      if (box) {
+        setCopiedBoxes([box]);
+      }
+    }
   };
 
-  // 貼り付け処理
   const handlePaste = () => {
     if (copiedBoxes.length === 0) return;
-
-    const container = containerRef.current;
-    if (!container) return;
-
-    const rect = container.getBoundingClientRect();
+    const info = getImageDisplayInfo();
+    if (!info) return;
     
-    // 最大番号を取得
-    const maxNumber = questionBoxes.length > 0
+    // 既存の問番号の最大値を取得
+    const maxQuestionNumber = questionBoxes.length > 0
       ? Math.max(...questionBoxes.map((b) => b.questionNumber))
       : 0;
-
-    // 複製する枠を作成（連続貼り付けのたびに位置をずらす）
-    const baseOffsetX = 20;
-    const baseOffsetY = 20;
-    let newOffsetX = pasteOffset.x + baseOffsetX;
-    let newOffsetY = pasteOffset.y + baseOffsetY;
     
-    // コピーした枠の最小X/Y座標と最大X/Y座標を取得
-    const minOriginalX = Math.min(...copiedBoxes.map((b) => b.x));
-    const minOriginalY = Math.min(...copiedBoxes.map((b) => b.y));
-    const maxOriginalX = Math.max(...copiedBoxes.map((b) => b.x + b.width));
-    const maxOriginalY = Math.max(...copiedBoxes.map((b) => b.y + b.height));
-    const copiedWidth = maxOriginalX - minOriginalX;
-    const copiedHeight = maxOriginalY - minOriginalY;
-    
-    // 新しい位置が画面外に出るかチェック
-    const newMinX = minOriginalX + newOffsetX;
-    const newMinY = minOriginalY + newOffsetY;
-    const newMaxX = newMinX + copiedWidth;
-    const newMaxY = newMinY + copiedHeight;
-    
-    // 画面外に出る場合は、画面内に収まるように調整
-    let needsReset = false;
-    if (newMaxX > rect.width || newMaxY > rect.height || newMinX < 0 || newMinY < 0) {
-      // 画面内に収まる範囲で最大限ずらす
-      const maxPossibleOffsetX = rect.width - copiedWidth - minOriginalX - 10; // 10pxのマージン
-      const maxPossibleOffsetY = rect.height - copiedHeight - minOriginalY - 10;
-      
-      if (newOffsetX > maxPossibleOffsetX || newOffsetY > maxPossibleOffsetY || newMinX < 0 || newMinY < 0) {
-        // 画面内に収まらない場合は、左上（10, 10）から配置
-        newOffsetX = 10 - minOriginalX;
-        newOffsetY = 10 - minOriginalY;
-        needsReset = true;
-      } else {
-        // 画面内に収まる範囲で調整
-        newOffsetX = Math.max(10 - minOriginalX, Math.min(newOffsetX, maxPossibleOffsetX));
-        newOffsetY = Math.max(10 - minOriginalY, Math.min(newOffsetY, maxPossibleOffsetY));
-      }
-    }
-    
-    // オフセットを更新（リセットが必要な場合は0に）
-    if (needsReset) {
-      setPasteOffset({ x: 0, y: 0 });
-    } else {
-      setPasteOffset({ x: newOffsetX, y: newOffsetY });
-    }
-    
-    const newBoxes: QuestionBox[] = copiedBoxes.map((box, index) => {
-      const newId = `box-${Date.now()}-${index}`;
-      const newX = box.x + newOffsetX;
-      const newY = box.y + newOffsetY;
-      
-      // 最終的な位置が画面内に収まるように調整（個別の枠が画面外に出ないように）
-      const finalX = Math.max(0, Math.min(newX, rect.width - box.width));
-      const finalY = Math.max(0, Math.min(newY, rect.height - box.height));
-      
+    const newBoxes = copiedBoxes.map((box, index) => {
+      const offset = 20 * (index + 1);
+      const newImageX = Math.min(box.xNorm * info.imageDisplayWidth + offset, info.imageDisplayWidth - box.widthNorm * info.imageDisplayWidth);
+      const newImageY = Math.min(box.yNorm * info.imageDisplayHeight + offset, info.imageDisplayHeight - box.heightNorm * info.imageDisplayHeight);
+      const normalized = imageToNormalized(
+        newImageX,
+        newImageY,
+        box.widthNorm * info.imageDisplayWidth,
+        box.heightNorm * info.imageDisplayHeight
+      );
       return {
         ...box,
-        id: newId,
-        x: finalX,
-        y: finalY,
-        questionNumber: maxNumber + index + 1,
+        id: `box-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 9)}`,
+        questionNumber: maxQuestionNumber + index + 1, // 重複しない新しい問番号を割り当て
+        ...normalized,
       };
     });
-
-    setQuestionBoxes([...questionBoxes, ...newBoxes]);
     
-    // 複製した枠を選択状態にする
-    const newSelectedIds = new Set(newBoxes.map((b) => b.id));
-    setSelectedBoxes(newSelectedIds);
-    setSelectedBox(newBoxes[0].id);
+    updateQuestionBoxes((boxes) => [...boxes, ...newBoxes]);
+    if (newBoxes.length > 0) {
+      setSelectedBox(newBoxes[0].id);
+      setSelectedBoxes(new Set([newBoxes[0].id]));
+    }
   };
 
-  // キーボードショートカット
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // 問番号編集中は無効化
-      if (editingBoxId) return;
-      
-      // Ctrl+C: コピー
-      if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-        e.preventDefault();
-        handleCopy();
-        return;
-      }
-      
-      // Ctrl+V: 貼り付け
-      if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
-        e.preventDefault();
-        handlePaste();
-        return;
-      }
-      
-      if (!selectedBox && selectedBoxes.size === 0) return;
-
-      const container = containerRef.current;
-      if (!container) return;
-
-      const rect = container.getBoundingClientRect();
-      const step = e.shiftKey ? 10 : 1; // Shiftキーで10px移動
-
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault();
-        // 複数選択時は一括削除
-        if (selectedBoxes.size > 1) {
-          handleDeleteBox();
-        } else {
-          handleDeleteBox(selectedBox);
-        }
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        if (selectedBoxes.size > 1) {
-          // 複数選択時は一括移動
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              selectedBoxes.has(box.id)
-                ? { ...box, x: Math.max(0, box.x - step) }
-                : box
-            )
-          );
-        } else if (selectedBox) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              box.id === selectedBox
-                ? { ...box, x: Math.max(0, box.x - step) }
-                : box
-            )
-          );
-        }
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        if (selectedBoxes.size > 1) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              selectedBoxes.has(box.id)
-                ? { ...box, x: Math.min(rect.width - box.width, box.x + step) }
-                : box
-            )
-          );
-        } else if (selectedBox) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              box.id === selectedBox
-                ? { ...box, x: Math.min(rect.width - box.width, box.x + step) }
-                : box
-            )
-          );
-        }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (selectedBoxes.size > 1) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              selectedBoxes.has(box.id)
-                ? { ...box, y: Math.max(0, box.y - step) }
-                : box
-            )
-          );
-        } else if (selectedBox) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              box.id === selectedBox
-                ? { ...box, y: Math.max(0, box.y - step) }
-                : box
-            )
-          );
-        }
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (selectedBoxes.size > 1) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              selectedBoxes.has(box.id)
-                ? { ...box, y: Math.min(rect.height - box.height, box.y + step) }
-                : box
-            )
-          );
-        } else if (selectedBox) {
-          setQuestionBoxes(
-            questionBoxes.map((box) =>
-              box.id === selectedBox
-                ? { ...box, y: Math.min(rect.height - box.height, box.y + step) }
-                : box
-            )
-          );
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedBox, selectedBoxes, questionBoxes, editingBoxId, copiedBoxes]);
-
-  // 正規化レイアウトを組み立てる
-  const buildNormalizedLayout = () => {
-    const container = containerRef.current;
-    if (!container) {
-      throw new Error('レイアウトの保存に失敗しました（コンテナが見つかりません）');
-    }
-
-    const rect = container.getBoundingClientRect();
-    if (!rect.width || !rect.height) {
-      throw new Error('レイアウトの保存に失敗しました（サイズが取得できません）');
-    }
-
-    // 正規化された座標（0〜1）を計算
-    const normalizedBoxes = questionBoxes.map((box) => ({
-      id: box.id,
-      majorNumber: box.majorNumber,
-      questionNumber: box.questionNumber,
-      xNorm: box.x / rect.width,
-      yNorm: box.y / rect.height,
-      widthNorm: box.width / rect.width,
-      heightNorm: box.height / rect.height,
-    }));
-
-    return {
-      layoutType: 'question-layout' as const,
-      containerSize: {
-        width: rect.width,
-        height: rect.height,
-      },
-      normalizedBoxes,
-    };
-  };
-
-  const handleSaveLayout = () => {
-    let payload;
-    try {
-      payload = buildNormalizedLayout();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'レイアウトの保存に失敗しました');
-      return;
-    }
-
-    // レイアウト情報を画像に保存（サーバー側でSharpを使って切り出しができるようにする）
-    updateImage(image.id, {
-      notes: JSON.stringify(payload),
-    });
-    alert('レイアウトを保存しました（このレイアウトをもとに自動切り出しできます）');
-  };
-
-  const handlePreviewCrop = async () => {
-    let payload;
-    try {
-      payload = buildNormalizedLayout();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : 'レイアウト情報の取得に失敗しました');
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append('image', image.file);
-    formData.append('layout', JSON.stringify(payload));
-
-    try {
-      const res = await fetch('/api/crop', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || '画像の切り出しに失敗しました');
-      }
-
-      const data = await res.json();
-      setPreviewCrops(
-        (data.crops || []).map((c: any) => ({
-          id: c.id,
-          majorNumber: c.majorNumber,
-          questionNumber: c.questionNumber,
-          imageBase64: c.imageBase64 as string,
-        })),
+  const handleDelete = () => {
+    // 複数選択がある場合はそれを使用、なければ単一選択を使用
+    const boxesToDelete = selectedBoxes.size > 0 
+      ? Array.from(selectedBoxes)
+      : selectedBox 
+        ? [selectedBox]
+        : [];
+    
+    if (boxesToDelete.length === 0) return;
+    
+    // 2つ以上削除する場合は確認アラート
+    if (boxesToDelete.length >= 2) {
+      const confirmed = window.confirm(
+        `${boxesToDelete.length}個の枠を削除しますか？\nこの操作は取り消せません。`
       );
-    } catch (error) {
-      console.error('Crop preview error:', error);
-      alert(error instanceof Error ? error.message : '画像の切り出しに失敗しました');
+      if (!confirmed) return;
     }
+    
+    // 選択された枠を削除
+    updateQuestionBoxes((boxes) => boxes.filter((b) => !boxesToDelete.includes(b.id)));
+    setSelectedBox(null);
+    setSelectedBoxes(new Set());
   };
 
-  // 自動枠検出（ベータ版）
-  const handleAutoDetectLayout = async () => {
-    const container = containerRef.current;
-    if (!container) {
-      alert('自動検出に失敗しました（コンテナが見つかりません）');
-      return;
+  const handleShowBoxCount = () => {
+    const count = questionBoxes.length;
+    const selectedCount = selectedBoxes.size > 0 ? selectedBoxes.size : (selectedBox ? 1 : 0);
+    
+    let message = `現在の枠の数: ${count}個`;
+    if (selectedCount > 0) {
+      message += `\n選択中の枠: ${selectedCount}個`;
     }
-
-    if (!(image && image.file)) {
-      alert('画像ファイルが見つかりませんでした');
-      return;
+    
+    // 解答テンプレートから大問情報を取得
+    const template = getCurrentTemplate();
+    
+    // 大問・小問の内訳を表示
+    const majorGroups = questionBoxes.reduce((acc, box) => {
+      // まず枠自体のmajorNumberを確認
+      let majorNum = box.majorNumber;
+      
+      // 枠にmajorNumberがない場合、解答テンプレートから対応する解答を探す
+      if (majorNum === undefined && template) {
+        const matchingAnswer = template.answers.find(
+          (answer) => answer.questionNumber === box.questionNumber
+        );
+        if (matchingAnswer && matchingAnswer.majorNumber !== undefined) {
+          majorNum = matchingAnswer.majorNumber;
+        }
+      }
+      
+      const key = majorNum !== undefined ? `大問${majorNum}` : 'その他';
+      if (!acc[key]) acc[key] = 0;
+      acc[key]++;
+      return acc;
+    }, {} as Record<string, number>);
+    
+    if (Object.keys(majorGroups).length > 0) {
+      message += '\n\n【内訳】';
+      // 大問番号でソート
+      const sortedGroups = Object.entries(majorGroups).sort((a, b) => {
+        const aNum = a[0] === 'その他' ? 999 : parseInt(a[0].replace('大問', ''));
+        const bNum = b[0] === 'その他' ? 999 : parseInt(b[0].replace('大問', ''));
+        return aNum - bNum;
+      });
+      
+      sortedGroups.forEach(([key, value]) => {
+        message += `\n${key}: ${value}個`;
+      });
     }
-
-    setIsAutoDetecting(true);
-
-    try {
-      const rect = container.getBoundingClientRect();
-      if (!rect.width || !rect.height) {
-        throw new Error('表示領域のサイズが取得できませんでした');
-      }
-
-      // 画像の実際の表示サイズを取得（object-contain の場合、画像のアスペクト比を考慮）
-      const imgElement = container.querySelector('img');
-      if (!imgElement) {
-        throw new Error('画像要素が見つかりませんでした');
-      }
-
-      // 画像の自然サイズと表示サイズを取得
-      const naturalWidth = imgElement.naturalWidth;
-      const naturalHeight = imgElement.naturalHeight;
-      const displayRect = imgElement.getBoundingClientRect();
-
-      // object-contain の場合、実際の画像の表示サイズを計算
-      const containerAspect = rect.width / rect.height;
-      const imageAspect = naturalWidth / naturalHeight;
-
-      let imageDisplayWidth: number;
-      let imageDisplayHeight: number;
-      let imageOffsetX: number;
-      let imageOffsetY: number;
-
-      if (imageAspect > containerAspect) {
-        // 画像が横長：幅に合わせる
-        imageDisplayWidth = rect.width;
-        imageDisplayHeight = rect.width / imageAspect;
-        imageOffsetX = 0;
-        imageOffsetY = (rect.height - imageDisplayHeight) / 2;
+    
+    // 解答テンプレートがある場合は、テンプレートとの対応状況も表示
+    if (template && template.answers.length > 0) {
+      message += '\n\n【解答テンプレートとの対応】';
+      message += `\nテンプレートの解答数: ${template.answers.length}個`;
+      message += `\n枠の数: ${count}個`;
+      
+      if (template.answers.length !== count) {
+        message += `\n⚠️ 枠の数と解答テンプレートの数が一致していません`;
       } else {
-        // 画像が縦長：高さに合わせる
-        imageDisplayWidth = rect.height * imageAspect;
-        imageDisplayHeight = rect.height;
-        imageOffsetX = (rect.width - imageDisplayWidth) / 2;
-        imageOffsetY = 0;
+        message += `\n✓ 枠の数と解答テンプレートの数が一致しています`;
       }
+    }
+    
+    alert(message);
+  };
 
+  // 問番号の再割当て（左上から順に1から連番で振り直す）
+  const handleRenumber = () => {
+    if (readOnly) return;
+    
+    const info = getImageDisplayInfo();
+    if (!info) {
+      alert('画像情報を取得できませんでした。');
+      return;
+    }
+    
+    // 正規化座標を画像座標に変換して、左上から順にソート
+    const sortedBoxes = [...questionBoxes].sort((a, b) => {
+      // y座標（上から下）を優先
+      const aY = a.yNorm * info.imageDisplayHeight;
+      const bY = b.yNorm * info.imageDisplayHeight;
+      if (Math.abs(aY - bY) > 5) { // 5px以上の差があれば別の行とみなす
+        return aY - bY;
+      }
+      // 同じ行ならx座標（左から右）でソート
+      const aX = a.xNorm * info.imageDisplayWidth;
+      const bX = b.xNorm * info.imageDisplayWidth;
+      return aX - bX;
+    });
+    
+    const renumberedBoxes = sortedBoxes.map((box, index) => ({
+      ...box,
+      questionNumber: index + 1,
+    }));
+    
+    updateQuestionBoxes(() => renumberedBoxes);
+    alert(`問番号を左上から順に1から${renumberedBoxes.length}まで再割り当てしました。`);
+  };
+
+  // 問番号の連続性をチェック（1から始まっているか、連続しているかを確認）
+  const checkQuestionNumberContinuity = (): { isContinuous: boolean; missingNumbers: number[]; startsFromOne: boolean } => {
+    if (questionBoxes.length === 0) {
+      return { isContinuous: true, missingNumbers: [], startsFromOne: true };
+    }
+    
+    const sortedNumbers = questionBoxes
+      .map((box) => box.questionNumber)
+      .sort((a, b) => a - b);
+    
+    // 1から始まっているかチェック
+    const startsFromOne = sortedNumbers[0] === 1;
+    
+    // 隣り合う問番号の差が1でない場合、欠番がある
+    const missingNumbers: number[] = [];
+    for (let i = 0; i < sortedNumbers.length - 1; i++) {
+      const current = sortedNumbers[i];
+      const next = sortedNumbers[i + 1];
+      if (next - current > 1) {
+        // 欠番を追加（current+1 から next-1 まで）
+        for (let num = current + 1; num < next; num++) {
+          missingNumbers.push(num);
+        }
+      }
+    }
+    
+    return {
+      isContinuous: missingNumbers.length === 0 && startsFromOne,
+      missingNumbers,
+      startsFromOne,
+    };
+  };
+
+  // 自動検出
+  const handleAutoDetect = async () => {
+    if (readOnly) return;
+    setIsAutoDetecting(true);
+    try {
       const formData = new FormData();
       formData.append('image', image.file);
-
-      // テンプレート情報があればヒントとして送る
-      if (template) {
-        formData.append(
-          'templateMeta',
-          JSON.stringify({
-            answers: template.answers.map((a) => ({
-              majorNumber: a.majorNumber,
-              questionNumber: a.questionNumber,
-            })),
-          }),
-        );
-      }
-
-      const res = await fetch('/api/layout/auto-detect', {
+      const response = await fetch('/api/layout/auto-detect', {
         method: 'POST',
         body: formData,
       });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(
-          data.error || '自動検出に失敗しました（サーバーエラー）',
-        );
-      }
-
-      const data = await res.json();
-      const normalizedBoxes = (data.normalizedBoxes || []) as Array<{
-        id: string;
-        majorNumber?: number;
-        questionNumber: number;
-        xNorm: number;
-        yNorm: number;
-        widthNorm: number;
-        heightNorm: number;
-      }>;
-
-      if (!normalizedBoxes.length) {
-        alert(
-          '自動検出で有効な枠が見つかりませんでした。\n必要に応じて手動で枠を追加・編集してください。',
-        );
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ detail: 'エラーが発生しました' }));
+        const errorMessage = errorData.detail || errorData.error || `HTTP ${response.status}: ${response.statusText}`;
+        alert(`自動検出に失敗しました: ${errorMessage}`);
+        console.error('Auto detect API error:', response.status, errorData);
         return;
       }
-
-      // デバッグ用：縦長の枠がないかチェック
-      const verticalBoxes = normalizedBoxes.filter(
-        (box) => box.heightNorm > box.widthNorm,
-      );
-      if (verticalBoxes.length > 0) {
-        console.warn(
-          `縦長の枠が ${verticalBoxes.length} 個検出されました:`,
-          verticalBoxes.slice(0, 5).map((b) => ({
-            id: b.id,
-            widthNorm: b.widthNorm,
-            heightNorm: b.heightNorm,
-            aspect: b.widthNorm / b.heightNorm,
-          })),
-        );
-      }
-
-      let boxes: QuestionBox[] = normalizedBoxes
-        .filter((box) => {
-          // 縦長の枠は除外
-          if (box.heightNorm > box.widthNorm) {
-            return false;
-          }
-          // 正規化座標が0-1の範囲内かチェック
-          if (
-            box.xNorm < 0 ||
-            box.yNorm < 0 ||
-            box.xNorm + box.widthNorm > 1.0 ||
-            box.yNorm + box.heightNorm > 1.0
-          ) {
-            console.warn('画像の範囲外の枠を除外:', box);
-            return false;
-          }
-          return true;
-        })
-        .map((box) => ({
-          id: box.id,
-          majorNumber: box.majorNumber,
-          questionNumber: box.questionNumber,
-          // 実際の画像の表示サイズを使って座標変換
-          x: box.xNorm * imageDisplayWidth + imageOffsetX,
-          y: box.yNorm * imageDisplayHeight + imageOffsetY,
-          width: box.widthNorm * imageDisplayWidth,
-          height: box.heightNorm * imageDisplayHeight,
-        }));
-
-      // 左上から横列順にソートして、自動で問番号を割り当て
-      boxes = boxes.sort((a, b) => {
-        // まずY座標で比較（上から下へ）
-        const yDiff = a.y - b.y;
-        if (Math.abs(yDiff) > 20) {
-          // Y座標の差が20px以上なら別の行とみなす
-          return yDiff;
+      
+      const data = await response.json();
+      // APIは normalizedBoxes を返す
+      if (data.normalizedBoxes && data.normalizedBoxes.length > 0) {
+        const info = getImageDisplayInfo();
+        if (info) {
+          // 既存の問番号の最大値を取得
+          const maxQuestionNumber = questionBoxes.length > 0
+            ? Math.max(...questionBoxes.map((b) => b.questionNumber))
+            : 0;
+          
+          const boxes: QuestionBox[] = data.normalizedBoxes.map((box: any, index: number) => {
+            return {
+              id: `box-auto-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 9)}`,
+              majorNumber: box.majorNumber,
+              questionNumber: box.questionNumber || (maxQuestionNumber + index + 1),
+              xNorm: box.xNorm,
+              yNorm: box.yNorm,
+              widthNorm: box.widthNorm,
+              heightNorm: box.heightNorm,
+            };
+          });
+          updateQuestionBoxes((existingBoxes) => [...existingBoxes, ...boxes]);
+          alert(`${boxes.length}個の枠を自動検出しました`);
         }
-        // 同じ行ならX座標で比較（左から右へ）
-        return a.x - b.x;
-      });
-
-      // 問番号を1から順に割り当て
-      boxes = boxes.map((box, index) => ({
-        ...box,
-        questionNumber: index + 1,
-        majorNumber: undefined, // 自動割り当て時は大問番号をクリア
-      }));
-
-      setQuestionBoxes(boxes);
-      setSelectedBox(null);
-      setSelectedBoxes(new Set());
-    } catch (e) {
-      console.error('Auto layout detect error:', e);
-      alert(
-        e instanceof Error
-          ? e.message
-          : '自動検出に失敗しました。手動で枠を調整してください。',
-      );
+      } else {
+        alert('自動検出で枠が見つかりませんでした。手動で枠を作成してください。');
+      }
+    } catch (error) {
+      console.error('Auto detect error:', error);
+      alert(`自動検出中にエラーが発生しました: ${error instanceof Error ? error.message : '不明なエラー'}`);
     } finally {
       setIsAutoDetecting(false);
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-lg font-semibold">問題枠設定（百問繚乱形式）</h3>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleAddBox}
-            className="px-3 py-1 bg-green-500 text-white rounded text-sm hover:bg-green-600"
-          >
-            枠を追加
-          </button>
-          <button
-            type="button"
-            onClick={handlePreviewCrop}
-            className="px-3 py-1 bg-sky-500 text-white rounded text-sm hover:bg-sky-600"
-          >
-            切り出しプレビュー
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveLayout}
-            className="px-3 py-1 bg-blue-500 text-white rounded text-sm hover:bg-blue-600"
-          >
-            レイアウトを保存
-          </button>
-          <button
-            type="button"
-            onClick={handleAutoDetectLayout}
-            disabled={isAutoDetecting}
-            className={`px-3 py-1 rounded text-sm text-white transition-colors ${
-              isAutoDetecting
-                ? 'bg-purple-300 cursor-wait'
-                : 'bg-purple-500 hover:bg-purple-600'
-            }`}
-          >
-            {isAutoDetecting ? '自動検出中…' : '自動検出（ベータ）'}
-          </button>
-          <button
-            type="button"
-            onClick={renumberBoxes}
-            disabled={questionBoxes.length === 0}
-            className="px-3 py-1 bg-orange-500 text-white rounded text-sm hover:bg-orange-600 disabled:bg-gray-400 disabled:cursor-not-allowed"
-          >
-            問番号を再割り当て
-          </button>
-        </div>
-      </div>
+  // キーボードショートカット
+  useEffect(() => {
+    if (readOnly) return;
+    
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (matchesShortcut(e, shortcuts.copyBox || 'ctrl+c')) {
+        e.preventDefault();
+        handleCopy();
+      } else if (matchesShortcut(e, shortcuts.pasteBox || 'ctrl+v')) {
+        e.preventDefault();
+        handlePaste();
+      } else if (e.key === 'Delete' || e.key === 'Backspace' || matchesShortcut(e, shortcuts.deleteBox || 'delete')) {
+        e.preventDefault();
+        handleDelete();
+      } else if (matchesShortcut(e, shortcuts.showBoxCount || 'ctrl+i')) {
+        e.preventDefault();
+        handleShowBoxCount();
+      } else if (matchesShortcut(e, shortcuts.cancelEdit || 'escape')) {
+        e.preventDefault();
+        if (editingBoxId) {
+          handleQuestionNumberCancel();
+        } else {
+          setSelectedBox(null);
+          setSelectedBoxes(new Set());
+        }
+      } else if (matchesShortcut(e, shortcuts.confirmEdit || 'enter')) {
+        if (editingBoxId) {
+          e.preventDefault();
+          handleQuestionNumberConfirm(editingBoxId);
+        }
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedBox, selectedBoxes, editingBoxId, copiedBoxes, shortcuts, readOnly, questionBoxes]);
 
-      <div className="border rounded-lg overflow-hidden bg-gray-100 dark:bg-gray-900">
-        <div
-          ref={containerRef}
-          className="relative"
-          style={{ width: '100%', height: '600px', overflow: 'auto' }}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onMouseDown={(e) => {
-            // 枠やリサイズハンドル以外をクリックした場合
-            const target = e.target as HTMLElement;
-            if (
-              target.closest('[data-box-id]') ||
-              target.closest('[data-resize-handle]') ||
-              editingBoxId ||
-              isCreatingBox
-            ) {
-              return;
-            }
+  // 切り出しプレビュー
+  const [previewCrops, setPreviewCrops] = useState<Array<{
+    id: string;
+    majorNumber?: number;
+    questionNumber: number;
+    imageBase64: string;
+  }>>([]);
+
+  const handlePreviewCrops = async () => {
+    if (questionBoxes.length === 0) return;
+    
+    const info = getImageDisplayInfo();
+    if (!info) return;
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.src = image.url;
+
+    await new Promise((resolve) => {
+      img.onload = resolve;
+    });
+
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    ctx.drawImage(img, 0, 0);
+
+    const crops = questionBoxes.map((box) => {
+      const x = box.xNorm * img.naturalWidth;
+      const y = box.yNorm * img.naturalHeight;
+      const width = box.widthNorm * img.naturalWidth;
+      const height = box.heightNorm * img.naturalHeight;
+
+      const cropCanvas = document.createElement('canvas');
+      const cropCtx = cropCanvas.getContext('2d');
+      if (!cropCtx) return null;
+
+      cropCanvas.width = width;
+      cropCanvas.height = height;
+      cropCtx.drawImage(
+        canvas,
+        x, y, width, height,
+        0, 0, width, height
+      );
+
+      return {
+        id: box.id,
+        majorNumber: box.majorNumber,
+        questionNumber: box.questionNumber,
+        imageBase64: cropCanvas.toDataURL('image/png'),
+      };
+    }).filter((crop) => crop !== null) as Array<{
+      id: string;
+      majorNumber?: number;
+      questionNumber: number;
+      imageBase64: string;
+    }>;
+
+    setPreviewCrops(crops);
+    previewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#1a1a1a]">
+      {!readOnly && (
+        <div className="px-4 py-2 border-b border-[#3a3a3a] bg-[#252525] flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleAutoDetect}
+              disabled={isAutoDetecting}
+              className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all disabled:opacity-50"
+            >
+              {isAutoDetecting ? '検出中...' : '🔍 自動検出'}
+            </button>
+            <button
+              onClick={handlePreviewCrops}
+              className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+            >
+              📋 切り出しプレビュー
+            </button>
+            <button
+              onClick={handleShowBoxCount}
+              className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+              title={`枠の数を確認 (${shortcuts.showBoxCount || 'Ctrl+I'})`}
+            >
+              📊 枠の数を確認
+            </button>
+            <button
+              onClick={handleRenumber}
+              className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+            >
+              🔢 問番号を再割当て
+            </button>
+            {!currentImage.isTemplate && questionBoxes.length > 0 && (
+              <button
+                onClick={() => {
+                  setIsAdjustingPosition(!isAdjustingPosition);
+                  if (isAdjustingPosition) {
+                    // 位置補正モードを終了
+                    setIsDragging(false);
+                    setImageDragStart(null);
+                  }
+                }}
+                className={`px-3 py-1.5 text-xs border rounded transition-all ${
+                  isAdjustingPosition
+                    ? 'bg-[#ff764d] border-[#ff764d] text-white'
+                    : 'bg-[#252525] border-[#3a3a3a] text-[#e0e0e0] hover:bg-[#2d2d2d] hover:border-[#ff764d]'
+                }`}
+              >
+                {isAdjustingPosition ? '位置補正中...' : '📍 位置補正'}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {selectedBox && (
+              <>
+                <button
+                  onClick={handleCopy}
+                  className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+                >
+                  コピー
+                </button>
+                <button
+                  onClick={handlePaste}
+                  disabled={copiedBoxes.length === 0}
+                  className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all disabled:opacity-50"
+                >
+                  貼り付け
+                </button>
+                <button
+                  onClick={handleDelete}
+                  className="px-3 py-1.5 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+                >
+                  削除
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        className="relative flex-1 overflow-auto bg-gray-100 dark:bg-gray-900"
+        style={{ minHeight: '600px' }}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+        onMouseDown={handleBackgroundMouseDown}
+        onDragStart={(e) => e.preventDefault()}
+      >
+        <Image
+          src={image.url}
+          alt="レイアウト編集"
+          fill
+          className={`object-contain select-none ${
+            (isAdjustingPosition || isPositionAdjustMode) ? 'cursor-move' : 'pointer-events-none'
+          }`}
+          style={(() => {
+            const style: React.CSSProperties = {};
             
-            const container = containerRef.current;
-            if (!container) return;
-            
-            const rect = container.getBoundingClientRect();
-            const containerX = e.clientX - rect.left;
-            const containerY = e.clientY - rect.top;
-            
-            // ダブルクリック検知（300ms以内で同じ位置付近の2回目のクリック）
-            const now = Date.now();
-            const timeSinceLastClick = now - lastClickTimeRef.current;
-            const lastPos = lastClickPositionRef.current;
-            const isDoubleClick = 
-              timeSinceLastClick < 300 &&
-              lastPos &&
-              Math.abs(containerX - lastPos.x) < 10 &&
-              Math.abs(containerY - lastPos.y) < 10;
-            
-            if (isDoubleClick) {
-              // ダブルクリック検知：枠作成を開始（矩形選択は開始しない）
-              const handled = handleDoubleClickStart(containerX, containerY);
-              if (handled) {
-                // ダブルクリックを処理したので、矩形選択は開始しない
-                lastClickTimeRef.current = 0; // リセット
-                lastClickPositionRef.current = null;
-                return;
+            // 位置調整モードでのオフセット適用
+            if ((isAdjustingPosition || isPositionAdjustMode) && currentImage.layoutOffset) {
+              const offset = currentImage.layoutOffset;
+              if (isPositionAdjustMode) {
+                // 位置調整モード：ピクセル単位
+                style.transform = `translate(${offset.x || 0}px, ${offset.y || 0}px)`;
+              } else {
+                // 通常モード：パーセンテージ
+                style.transform = `translate(${(offset.x || 0) * 100}%, ${(offset.y || 0) * 100}%)`;
               }
             }
             
-            // シングルクリック：クリック情報を記録
-            lastClickTimeRef.current = now;
-            lastClickPositionRef.current = { x: containerX, y: containerY };
-            
-            // 矩形選択を開始
-            setIsSelecting(true);
-            setSelectionStart({ x: containerX, y: containerY });
-            setSelectionEnd({ x: containerX, y: containerY });
-            
-            // Shift/Ctrl/Cmdキーが押されていない場合は選択をクリア
-            if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
-              setSelectedBoxes(new Set());
-              setSelectedBox(null);
+            // 回転の適用
+            if (currentImage.rotation) {
+              const rotation = currentImage.rotation;
+              if (style.transform) {
+                style.transform += ` rotate(${rotation}deg)`;
+              } else {
+                style.transform = `rotate(${rotation}deg)`;
+              }
             }
-          }}
-        >
-          <Image
-            src={image.url}
-            alt="レイアウト編集"
-            fill
-            className="object-contain pointer-events-none select-none"
-            unoptimized
-            draggable={false}
-          />
+            
+            return Object.keys(style).length > 0 ? style : undefined;
+          })()}
+          unoptimized
+          draggable={false}
+        />
 
-          {/* 矩形選択のUI */}
-          {isSelecting && selectionStart && selectionEnd && (
+        {/* 矩形選択のUI */}
+        {isSelecting && selectionStart && selectionEnd && (() => {
+          const startContainer = imageToContainerCoords(selectionStart.x, selectionStart.y);
+          const endContainer = imageToContainerCoords(selectionEnd.x, selectionEnd.y);
+          return (
             <div
               className="absolute border-2 border-blue-400 bg-blue-200/20 pointer-events-none z-30"
               style={{
-                left: `${Math.min(selectionStart.x, selectionEnd.x)}px`,
-                top: `${Math.min(selectionStart.y, selectionEnd.y)}px`,
-                width: `${Math.abs(selectionEnd.x - selectionStart.x)}px`,
-                height: `${Math.abs(selectionEnd.y - selectionStart.y)}px`,
+                left: `${Math.min(startContainer.x, endContainer.x)}px`,
+                top: `${Math.min(startContainer.y, endContainer.y)}px`,
+                width: `${Math.abs(endContainer.x - startContainer.x)}px`,
+                height: `${Math.abs(endContainer.y - startContainer.y)}px`,
               }}
             />
-          )}
+          );
+        })()}
 
+        {/* 枠の表示 */}
+        {displayBoxes.map((box) => {
+          const questionLabel = box.majorNumber !== undefined
+            ? `大問${box.majorNumber} (${box.questionNumber})`
+            : `問${box.questionNumber}`;
 
-          {questionBoxes.map((box) => {
-            const questionLabel = box.majorNumber !== undefined
-              ? `大問${box.majorNumber} (${box.questionNumber})`
-              : `問${box.questionNumber}`;
-
-            return (
-              <div
-                key={box.id}
-                data-box-id={box.id}
-                className={`absolute border-2 ${
-                  isCreatingBox && box.id === selectedBox
-                    ? 'border-green-500 bg-green-100/30 dark:bg-green-900/20'
-                    : selectedBoxes.has(box.id)
-                    ? 'border-blue-500 bg-blue-100/20 dark:bg-blue-900/10'
-                    : 'border-gray-400 bg-gray-100/10 dark:bg-gray-800/10'
-                } cursor-move`}
-                style={{
-                  left: `${box.x}px`,
-                  top: `${box.y}px`,
-                  width: `${box.width}px`,
-                  height: `${box.height}px`,
-                }}
-                onMouseDown={(e) => handleMouseDown(e, box.id)}
-                onDoubleClick={(e) => {
+          return (
+            <div
+              key={box.id}
+              data-box-id={box.id}
+              className={`absolute border-2 ${
+                isCreatingBox && box.id === selectedBox
+                  ? 'border-green-500 bg-green-100/30 dark:bg-green-900/20'
+                  : selectedBoxes.has(box.id)
+                  ? 'border-blue-500 bg-blue-100/20 dark:bg-blue-900/10'
+                  : 'border-gray-400 bg-gray-100/10 dark:bg-gray-800/10'
+              } ${isPositionAdjustMode ? 'cursor-default pointer-events-none' : 'cursor-move'}`}
+              style={{
+                left: `${box.x}px`,
+                top: `${box.y}px`,
+                width: `${box.width}px`,
+                height: `${box.height}px`,
+              }}
+              onMouseDown={(e) => {
+                if (!isPositionAdjustMode) {
+                  handleBoxMouseDown(e, box.id);
+                }
+              }}
+              onDoubleClick={(e) => {
+                if (!isPositionAdjustMode) {
                   e.stopPropagation();
                   handleDoubleClick(box.id);
-                }}
-              >
-                {/* 問番号ラベル（枠の内側、左上角に小さく透過表示） */}
-                <div 
-                  className="absolute top-0 left-0 pointer-events-none z-20"
-                >
-                  {editingBoxId === box.id ? (
-                    <input
-                      ref={inputRef}
-                      type="number"
-                      min="1"
-                      value={editingValue}
-                      onChange={(e) => {
-                        setEditingValue(e.target.value);
-                        // 入力中はエラーをクリア
-                        if (editingError) {
-                          setEditingError('');
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          handleQuestionNumberConfirm(box.id);
-                        } else if (e.key === 'Escape') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          handleQuestionNumberCancel();
-                        }
-                      }}
-                      onBlur={(e) => {
-                        // エラーがない場合のみ確定
-                        if (!editingError) {
-                          handleQuestionNumberConfirm(box.id, true);
-                        }
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      className={`px-1 py-0.5 text-[7px] font-light border rounded bg-white/90 dark:bg-gray-800/90 text-gray-800 dark:text-gray-200 shadow-sm text-center min-w-[24px] ${
-                        editingError ? 'border-red-400 ring-1 ring-red-400' : 'border-gray-300/50 dark:border-gray-600/50'
-                      }`}
-                      style={{ pointerEvents: 'auto', fontFamily: 'system-ui, -apple-system, sans-serif' }}
-                    />
-                  ) : (
-                    <div 
-                      className={`
-                        px-1.5 py-0.5 text-[7px] font-medium rounded whitespace-nowrap
-                        ${selectedBoxes.has(box.id) 
-                          ? 'bg-blue-600/85 text-white shadow-sm' 
-                          : 'bg-black/70 dark:bg-gray-900/80 text-white shadow-sm'
-                        }
-                        backdrop-blur-[3px]
-                      `}
-                      style={{ 
-                        fontFamily: 'system-ui, -apple-system, sans-serif', 
-                        letterSpacing: '0.03em',
-                        textShadow: '0 0 2px rgba(0,0,0,0.3), 0 1px 1px rgba(0,0,0,0.2)',
-                        transformOrigin: 'top left',
-                        transform: (() => {
-                          // 枠のサイズに応じて縮小率を計算
-                          const minWidth = 20; // 最小幅（px）
-                          const minHeight = 8; // 最小高さ（px）
-                          const scaleX = box.width < minWidth ? Math.max(0.5, box.width / minWidth) : 1;
-                          const scaleY = box.height < minHeight ? Math.max(0.5, box.height / minHeight) : 1;
-                          const scale = Math.min(scaleX, scaleY);
-                          return scale < 1 ? `scale(${scale})` : 'scale(1)';
-                        })(),
-                        maxWidth: '100%',
-                        overflow: 'hidden'
-                      }}
-                    >
-                      {questionLabel}
-                      {selectedBoxes.size > 1 && selectedBoxes.has(box.id) && (
-                        <span className="ml-0.5 text-[6px] opacity-80">({selectedBoxes.size})</span>
-                      )}
-                    </div>
-                  )}
-                  {/* エラーメッセージ */}
-                  {editingBoxId === box.id && editingError && (
-                    <div className="absolute top-full left-0 mt-0.5 px-1 py-0.5 text-[7px] text-red-600 bg-red-50/90 dark:bg-red-900/30 dark:text-red-400 rounded border border-red-300 dark:border-red-700 whitespace-nowrap z-10">
-                      {editingError}
-                    </div>
-                  )}
-                </div>
-                {/* リサイズハンドル（4隅と4辺）- 見た目は小さく、操作領域は広く */}
-                {selectedBoxes.has(box.id) && selectedBoxes.size === 1 && !editingBoxId && (
-                  <>
-                    {/* 4隅 - 見た目は小さく（1.5x1.5px）、でも操作領域は広く（8x8px）、前面に表示 */}
-                    <div
-                      className="absolute cursor-nw-resize z-30"
-                      style={{
-                        top: '-4px',
-                        left: '-4px',
-                        width: '8px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
+                }
+              }}
+            >
+              {/* 問番号ラベル */}
+              <div className="absolute top-0 left-0 pointer-events-none z-20">
+                {editingBoxId === box.id ? (
+                  <input
+                    ref={inputRef}
+                    type="number"
+                    min="1"
+                    value={editingValue}
+                    onChange={(e) => {
+                      setEditingValue(e.target.value);
+                      if (editingError) setEditingError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
                         e.stopPropagation();
-                        // TODO: 左上リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-blue-500 border border-white rounded-full shadow-sm hover:bg-blue-600" />
-                    </div>
-                    <div
-                      className="absolute cursor-ne-resize z-30"
-                      style={{
-                        top: '-4px',
-                        right: '-4px',
-                        width: '8px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
+                        handleQuestionNumberConfirm(box.id);
+                      } else if (matchesShortcut(e, shortcuts.cancelEdit || 'escape')) {
+                        e.preventDefault();
                         e.stopPropagation();
-                        // TODO: 右上リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-blue-500 border border-white rounded-full shadow-sm hover:bg-blue-600" />
-                    </div>
-                    <div
-                      className="absolute cursor-sw-resize z-30"
-                      style={{
-                        bottom: '-4px',
-                        left: '-4px',
-                        width: '8px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        // TODO: 左下リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-blue-500 border border-white rounded-full shadow-sm hover:bg-blue-600" />
-                    </div>
-                    <div
-                      data-resize-handle="se"
-                      className="absolute cursor-se-resize z-30"
-                      style={{
-                        bottom: '-4px',
-                        right: '-4px',
-                        width: '8px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        handleMouseDown(e, box.id, true);
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] bg-blue-500 border border-white rounded-full shadow-sm hover:bg-blue-600" />
-                    </div>
-                    {/* 4辺 - 見た目は薄く（4x0.5px）、でも操作領域は広く、4隅より後ろに */}
-                    <div
-                      className="absolute cursor-n-resize z-20"
-                      style={{
-                        top: '-4px',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        width: '12px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        // TODO: 上辺リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-[2px] bg-blue-500/80 border border-white/50 rounded shadow-sm hover:bg-blue-600/80" />
-                    </div>
-                    <div
-                      className="absolute cursor-s-resize z-20"
-                      style={{
-                        bottom: '-4px',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        width: '12px',
-                        height: '8px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        // TODO: 下辺リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-[2px] bg-blue-500/80 border border-white/50 rounded shadow-sm hover:bg-blue-600/80" />
-                    </div>
-                    <div
-                      className="absolute cursor-w-resize z-20"
-                      style={{
-                        left: '-4px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        width: '8px',
-                        height: '12px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        // TODO: 左辺リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[2px] h-4 bg-blue-500/80 border border-white/50 rounded shadow-sm hover:bg-blue-600/80" />
-                    </div>
-                    <div
-                      className="absolute cursor-e-resize z-20"
-                      style={{
-                        right: '-4px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        width: '8px',
-                        height: '12px',
-                      }}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        // TODO: 右辺リサイズ
-                      }}
-                    >
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[2px] h-4 bg-blue-500/80 border border-white/50 rounded shadow-sm hover:bg-blue-600/80" />
-                    </div>
-                  </>
+                        handleQuestionNumberCancel();
+                      }
+                    }}
+                    onBlur={() => {
+                      // Enterキーで確定するため、onBlurでは確定しない
+                      // エラーがある場合はキャンセル、ない場合はそのまま確定（既存の動作を維持）
+                      if (editingError) {
+                        handleQuestionNumberCancel();
+                      } else {
+                        handleQuestionNumberConfirm(box.id);
+                      }
+                    }}
+                    className="absolute top-0 left-0 bg-[#ff764d] text-white text-[10px] px-1 py-0.5 rounded z-30 pointer-events-auto"
+                    style={{ minWidth: '30px' }}
+                    autoFocus
+                  />
+                ) : (
+                  <span className="absolute top-0 left-0 bg-black/50 text-white text-[10px] px-1 py-0.5 rounded">
+                    {questionLabel}
+                  </span>
                 )}
               </div>
-            );
-          })}
-        </div>
-      </div>
 
-      <div className="text-sm text-gray-600 dark:text-gray-400">
-        <p><strong>使い方:</strong></p>
-        <ul className="list-disc list-inside mt-1 space-y-1">
-          <li>枠の無いところをダブルクリックしてドラッグで新しい枠を作成（サイズを指定）</li>
-          <li>枠の無いところをドラッグで矩形選択（複数選択可能）</li>
-          <li>Shift/Ctrl/Cmd + クリックで複数選択</li>
-          <li>枠をドラッグして移動（複数選択時は一括移動）</li>
-          <li>選択した枠のハンドル（青い点・線）をドラッグしてサイズ変更</li>
-          <li>枠をクリックして選択、ダブルクリックで問番号を編集</li>
-          <li>問番号編集時：Enterで確定、Escでキャンセル</li>
-          <li>問番号は重複できません（既存の番号を入力すると警告が表示されます）</li>
-          <li>Ctrl+Cで選択中の枠をコピー、Ctrl+Vで貼り付け（複製）</li>
-          <li>矢印キー（↑↓←→）で選択中の枠を移動（Shiftキーで10px移動、複数選択時は一括移動）</li>
-          <li>Deleteキーで選択中の枠を削除（複数選択時は一括削除）</li>
-          <li>「問番号を再割り当て」で左上から横列順に自動で番号を振り直し（重複を避けます）</li>
-          <li>「枠を追加」ボタンでも新しい問題枠を追加できます</li>
-        </ul>
-
-        {previewCrops.length > 0 && (
-          <div className="mt-4 space-y-2">
-            <p className="font-semibold text-sm">切り出しプレビュー</p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              下のサムネイルは、現在のレイアウト設定をもとに Sharp で自動切り出しした結果です。
-            </p>
-            <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-3 max-h-64 overflow-y-auto border rounded-lg p-2 bg-white dark:bg-gray-900">
-              {previewCrops.map((crop) => {
-                const label =
-                  crop.majorNumber !== undefined
-                    ? `大問${crop.majorNumber} (${crop.questionNumber})`
-                    : `問${crop.questionNumber}`;
-                return (
-                  <div key={crop.id} className="space-y-1 text-xs">
-                    <div className="aspect-[4/3] overflow-hidden rounded border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 flex items-center justify-center">
-                      <img
-                        src={crop.imageBase64}
-                        alt={label}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <p className="truncate text-gray-700 dark:text-gray-200">{label}</p>
-                  </div>
-                );
-              })}
+              {/* リサイズハンドル */}
+              {!readOnly && selectedBoxes.has(box.id) && (
+                <div
+                  data-resize-handle
+                  className="absolute bottom-0 right-0 w-3 h-3 bg-blue-500 border border-white cursor-se-resize z-40"
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    handleBoxMouseDown(e, box.id, true);
+                  }}
+                />
+              )}
             </div>
-          </div>
-        )}
+          );
+        })}
       </div>
+
+      {/* 切り出しプレビュー */}
+      {previewCrops.length > 0 && (
+        <div ref={previewSectionRef} className="border-t border-[#3a3a3a] bg-[#252525] p-4 overflow-y-auto max-h-64">
+          <h3 className="text-xs font-semibold text-[#e0e0e0] mb-2">切り出しプレビュー</h3>
+          <div className="grid grid-cols-4 gap-2">
+            {previewCrops.map((crop) => (
+              <div key={crop.id} className="relative">
+                <img
+                  src={crop.imageBase64}
+                  alt={`問${crop.questionNumber}`}
+                  className="w-full h-auto border border-[#3a3a3a] rounded"
+                />
+                <div className="absolute top-0 left-0 bg-black/70 text-white text-[10px] px-1 py-0.5 rounded">
+                  {crop.majorNumber !== undefined
+                    ? `大問${crop.majorNumber} (${crop.questionNumber})`
+                    : `問${crop.questionNumber}`}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
-
-

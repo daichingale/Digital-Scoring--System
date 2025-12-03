@@ -14,6 +14,7 @@ export interface ResultRecord {
   earnedPoints: number;
   percentage: number;
   scoredAt: string; // ISO文字列
+  userId?: string; // ユーザーID（データ分離用）
 }
 
 interface ResultState {

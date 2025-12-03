@@ -10,14 +10,112 @@ import {
   ParsedContent,
 } from '@/app/lib/templates/fromParsedContent';
 import { splitPdfToImages } from '@/app/lib/pdf/splitToImages';
+import { useRouter } from 'next/navigation';
 
-export function ImageUploader() {
+interface ImageUploaderProps {
+  isTemplate?: boolean; // 見本画像用のアップロードかどうか
+}
+
+export function ImageUploader({ isTemplate = false }: ImageUploaderProps = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { addImages, isLoading } = useScoringStore();
+  const { isLoading, images } = useScoringStore();
   const { data: session } = useSession();
   const { addTemplate } = useAnswerTemplateStore();
+  const router = useRouter();
+
+  // ページ番号を指定してアップロードする関数
+  const uploadWithPageNumber = async (files: File[], pageNumber?: number) => {
+    const validatedFiles: File[] = [];
+    const { images: existingImages } = useScoringStore.getState();
+    const userId = (session?.user as any)?.id || null;
+    
+    // 重複チェック（ファイル名とサイズで判定）
+    const duplicateFiles: string[] = [];
+    
+    for (const file of files) {
+      // 既存の画像と重複チェック
+      const isDuplicate = existingImages.some((existing) => {
+        return existing.file.name === file.name && existing.file.size === file.size;
+      });
+      
+      if (isDuplicate) {
+        duplicateFiles.push(file.name);
+        continue;
+      }
+      
+      const validation = await validateAndProcessFile(file, userId);
+      if (validation.success) {
+        validatedFiles.push(file);
+      } else {
+        setError(validation.error || 'ファイルの検証に失敗しました');
+        return;
+      }
+    }
+
+    // 重複ファイルがある場合は警告
+    if (duplicateFiles.length > 0) {
+      const duplicateCount = duplicateFiles.length;
+      const message =
+        duplicateCount === 1
+          ? `「${duplicateFiles[0]}」は既にアップロードされています。スキップしました。`
+          : `${duplicateCount}個のファイルが既にアップロードされています。スキップしました。`;
+      alert(message);
+    }
+
+    if (validatedFiles.length > 0) {
+      // 見本画像の場合は、ページ番号を自動設定
+      let currentPageNumber = pageNumber;
+      if (isTemplate && !currentPageNumber) {
+        // 見本画像の場合、既存の見本画像の最大ページ番号+1を設定
+        const templateImages = images.filter((img) => img.isTemplate);
+        const maxPageNumber = templateImages.reduce((max, img) => {
+          return Math.max(max, img.pageNumber || 0);
+        }, 0);
+        currentPageNumber = maxPageNumber + 1;
+      }
+      
+      // ユーザーIDを設定してから画像を追加
+      const imagesWithUserId = await Promise.all(
+        validatedFiles.map(async (file) => {
+          const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+          const url = URL.createObjectURL(file);
+          return {
+            id,
+            file,
+            url,
+            rotation: 0,
+            userId: userId || undefined,
+            isTemplate: isTemplate,
+            pageNumber: currentPageNumber,
+          };
+        })
+      );
+      // ストアに直接追加
+      useScoringStore.setState((state) => {
+        const newState = {
+          images: [...state.images, ...imagesWithUserId],
+          currentImageId: state.images.length === 0 ? imagesWithUserId[0]?.id || null : state.currentImageId,
+          isLoading: false,
+        };
+        
+        // 見本画像としてアップロードした場合、画像選択ページにリダイレクト
+        if (isTemplate && typeof window !== 'undefined') {
+          router.push('/template/select');
+        }
+        
+        return newState;
+      });
+    } else if (duplicateFiles.length > 0) {
+      // すべて重複だった場合
+      if (isTemplate) {
+        router.push('/template/select');
+      } else {
+        setError('すべてのファイルが既にアップロードされています。');
+      }
+    }
+  };
 
   const processDocuments = async (docs: File[]) => {
     for (const file of docs) {
@@ -36,6 +134,16 @@ export function ImageUploader() {
         }
 
         const parsed = (await res.json()) as ParsedContent;
+        
+        // PDFでテキスト抽出が不十分な場合、PythonバックエンドでのOCRが必要
+        // （Google Cloud Vision APIはコストが高いため使用しない）
+        if ((file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) &&
+            (!parsed.text || parsed.text.length < 100 || !/問|解答|答え|答/i.test(parsed.text))) {
+          console.log('[ImageUploader] Text extraction insufficient. Python backend OCR needed for image-based PDFs.');
+          // Pythonバックエンドが起動していれば、そちらで処理される
+          // ここでは警告のみ（解答が見つからない場合は後でエラーになる）
+        }
+        
         const baseName = file.name.replace(/\.[^/.]+$/, '');
         const template = buildTemplateFromParsedContent(baseName, parsed);
         addTemplate(template);
@@ -43,18 +151,27 @@ export function ImageUploader() {
           `テンプレート「${template.name}」を作成しました（${template.answers.length}問）。\n「解答テンプレート」ページから確認・編集できます。`,
         );
       } catch (e) {
-        console.error('Document processing error:', e);
         const msg =
           e instanceof Error
             ? e.message
             : 'テストファイルの処理に失敗しました';
 
         // 解答が見つからない系は「テンプレ自動生成だけ失敗」として扱う
-        if (msg.includes('解答が見つかりませんでした')) {
-          alert(
-            `「${file.name}」から自動で解答テンプレートを作成しようとしましたが、解答らしき部分が見つかりませんでした。\n\nPDF自体は採点用の画像として読み込まれている場合がありますので、採点画面の画像一覧を確認してください。`,
-          );
+        if (msg.includes('PDFから解答を自動で読み取ることができませんでした') || 
+            msg.includes('解答が見つかりませんでした')) {
+          // これは警告として扱い、コンソールエラーは出さない（アラートで通知済み）
+          console.warn(`「${file.name}」から解答テンプレートを自動生成できませんでした:`, msg);
+          
+          // エラーメッセージに改行が含まれている場合はそのまま表示、そうでなければカスタムメッセージ
+          if (msg.includes('\n\n')) {
+            alert(msg);
+          } else {
+            alert(
+              `「${file.name}」から自動で解答テンプレートを作成しようとしましたが、解答らしき部分が見つかりませんでした。\n\nPDF自体は採点用の画像として読み込まれていますので、\n「見本画像の枠編集」ページで手動で解答枠を作成して採点を進めてください。`,
+            );
+          }
         } else {
+          console.error('Document processing error:', e);
           setError(msg);
         }
       }
@@ -69,11 +186,11 @@ export function ImageUploader() {
     const all = Array.from(files);
     const imageFiles = all.filter((file) => file.type.startsWith('image/'));
     const pdfFiles = all.filter((file) => /\.pdf$/i.test(file.name));
-    const otherDocFiles = all.filter((file) =>
-      /\.(docx?|xlsx?|xls)$/i.test(file.name),
-    );
+    // 見本画像アップロードの場合は、Word/Excelファイルは処理しない（解答テンプレート生成をスキップ）
+    const otherDocFiles = isTemplate 
+      ? [] 
+      : all.filter((file) => /\.(docx?|xlsx?|xls)$/i.test(file.name));
 
-    const userId = (session?.user as any)?.id || 'anonymous';
 
     // PDF → ページごとの画像に変換
     let pdfImageFiles: File[] = [];
@@ -97,10 +214,59 @@ export function ImageUploader() {
 
     // 画像ファイルの処理（採点用）
     if (allImageFiles.length > 0) {
-      const userId = (session?.user as any)?.id || 'anonymous';
+      // 生徒の解答用紙アップロード時は、ページ番号を選択してもらう
+      if (!isTemplate) {
+        const templateImages = images.filter((img) => img.isTemplate);
+        const templatePageCount = templateImages.length;
+        
+        if (templatePageCount > 1) {
+          // 複数ページの見本がある場合、どのページをアップロードするか選択
+          const pageNumberStr = prompt(
+            `見本画像は${templatePageCount}ページあります。\n\nアップロードする画像は何ページ目ですか？\n（1〜${templatePageCount}の数字を入力）`
+          );
+          
+          if (!pageNumberStr) {
+            // キャンセルされた場合
+            setError(null);
+            return;
+          }
+          
+          const pageNumber = parseInt(pageNumberStr, 10);
+          
+          if (isNaN(pageNumber) || pageNumber < 1 || pageNumber > templatePageCount) {
+            setError(`1〜${templatePageCount}の数字を入力してください。`);
+            return;
+          }
+          
+          // ページ番号を設定してアップロード
+          await uploadWithPageNumber(allImageFiles, pageNumber);
+          return;
+        } else if (templatePageCount === 1) {
+          // 1ページのみの場合は、自動的にページ1として設定
+          await uploadWithPageNumber(allImageFiles, 1);
+          return;
+        }
+      }
+      
       const validatedFiles: File[] = [];
-
+      const { images: existingImages, addImages, updateImage } = useScoringStore.getState();
+      const userId = (session?.user as any)?.id || null;
+      
+      // 重複チェック（ファイル名とサイズで判定）
+      const duplicateFiles: string[] = [];
+      
       for (const file of allImageFiles) {
+        // 既存の画像と重複チェック
+        const isDuplicate = existingImages.some((existing) => {
+          // ファイル名とサイズで判定（PDFから分割された画像は名前が異なる可能性があるため、サイズも考慮）
+          return existing.file.name === file.name && existing.file.size === file.size;
+        });
+        
+        if (isDuplicate) {
+          duplicateFiles.push(file.name);
+          continue;
+        }
+        
         const validation = await validateAndProcessFile(file, userId);
         if (validation.success) {
           validatedFiles.push(file);
@@ -110,23 +276,87 @@ export function ImageUploader() {
         }
       }
 
+      // 重複ファイルがある場合は警告（ただし見本アップロード時は既存画像をそのまま使えるようにする）
+      if (duplicateFiles.length > 0) {
+        const duplicateCount = duplicateFiles.length;
+        const message =
+          duplicateCount === 1
+            ? `「${duplicateFiles[0]}」は既にアップロードされています。スキップしました。`
+            : `${duplicateCount}個のファイルが既にアップロードされています。スキップしました。`;
+        alert(message);
+      }
+
       if (validatedFiles.length > 0) {
-        await addImages(validatedFiles);
+        // 見本画像の場合は、ページ番号を自動設定
+        let currentPageNumber: number | undefined = undefined;
+        if (isTemplate) {
+          // 見本画像の場合、既存の見本画像の最大ページ番号+1を設定
+          const templateImages = images.filter((img) => img.isTemplate);
+          const maxPageNumber = templateImages.reduce((max, img) => {
+            return Math.max(max, img.pageNumber || 0);
+          }, 0);
+          currentPageNumber = maxPageNumber + 1;
+        }
+        
+        // ユーザーIDを設定してから画像を追加
+        const imagesWithUserId = await Promise.all(
+          validatedFiles.map(async (file) => {
+            const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+            const url = URL.createObjectURL(file);
+            return {
+              id,
+              file,
+              url,
+              rotation: 0,
+              userId: userId || undefined,
+              isTemplate: isTemplate,
+              pageNumber: currentPageNumber,
+            };
+          })
+        );
+        // ストアに直接追加
+        useScoringStore.setState((state) => {
+          const newState = {
+            images: [...state.images, ...imagesWithUserId],
+            currentImageId: state.images.length === 0 ? imagesWithUserId[0]?.id || null : state.currentImageId,
+            isLoading: false,
+          };
+          
+          // 見本画像としてアップロードした場合、画像選択ページにリダイレクト
+          if (isTemplate && typeof window !== 'undefined') {
+            // SPAナビゲーションでストアの状態を保ったまま遷移
+            router.push('/template/select');
+          }
+          
+          return newState;
+        });
+      } else if (duplicateFiles.length > 0) {
+        // すべて重複だった場合
+        // 既に同じ画像が読み込まれているケースなので、見本アップロード時は選択ページに誘導する
+        if (isTemplate) {
+          router.push('/template/select');
+        } else {
+          setError('すべてのファイルが既にアップロードされています。');
+        }
       }
     }
 
-    // Excel / Word / PDF は解答テンプレートとして処理
-    const docsForTemplate = [...pdfFiles, ...otherDocFiles];
-    if (docsForTemplate.length > 0) {
-      await processDocuments(docsForTemplate);
+    // Excel / Word / PDF は解答テンプレートとして処理（見本画像アップロード時はスキップ）
+    if (!isTemplate) {
+      const docsForTemplate = [...pdfFiles, ...otherDocFiles];
+      if (docsForTemplate.length > 0) {
+        await processDocuments(docsForTemplate);
+      }
     }
 
     if (
       imageFiles.length === 0 &&
       pdfFiles.length === 0 &&
-      otherDocFiles.length === 0
+      (!isTemplate && otherDocFiles.length === 0)
     ) {
-      setError('画像またはPDF/Word/Excelファイルを選択してください');
+      setError(isTemplate 
+        ? '画像またはPDFファイルを選択してください'
+        : '画像またはPDF/Word/Excelファイルを選択してください');
     }
   };
 
@@ -151,45 +381,68 @@ export function ImageUploader() {
 
   return (
     <div
-      className={`border-2 border-dashed rounded-lg p-12 text-center transition-colors ${
+      className={`border border-dashed rounded p-8 text-center transition-all cursor-pointer ${
         isDragging
-          ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-          : 'border-gray-300 dark:border-gray-700'
+          ? 'border-[#ff764d] bg-[#2d2d2d]'
+          : 'border-[#3a3a3a] bg-[#252525] hover:border-[#4a4a4a] hover:bg-[#2d2d2d]'
       }`}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
+      onClick={() => fileInputRef.current?.click()}
     >
       <input
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+        accept={isTemplate ? ".pdf,image/*" : ".pdf,.doc,.docx,.xls,.xlsx,image/*"}
         onChange={handleFileInput}
         className="hidden"
       />
-      <div className="space-y-4">
-        <p className="text-lg font-medium">
-          テスト用紙（画像 / PDF / Word / Excel）をドラッグ&ドロップするか、クリックして選択
+      <div className="space-y-3">
+        <svg
+          className="mx-auto h-10 w-10 text-[#707070]"
+          stroke="currentColor"
+          fill="none"
+          viewBox="0 0 48 48"
+        >
+          <path
+            d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <p className="text-xs text-[#a0a0a0]">
+          {isTemplate
+            ? '見本画像（画像 / PDF）をドラッグ&ドロップするか、クリックして選択'
+            : 'テスト用紙（画像 / PDF / Word / Excel）をドラッグ&ドロップするか、クリックして選択'}
         </p>
         {error && (
-          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded">
+          <div className="bg-[#2d2d2d] border border-[#f87171] text-[#f87171] px-3 py-2 rounded text-[10px]">
             {error}
           </div>
         )}
         <button
-          onClick={() => fileInputRef.current?.click()}
+          onClick={(e) => {
+            e.stopPropagation();
+            fileInputRef.current?.click();
+          }}
           disabled={isLoading}
-          className="px-6 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 bg-[#ff764d] text-white text-[10px] rounded hover:bg-[#ff8c6b] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           {isLoading ? '読み込み中...' : 'ファイルを選択'}
         </button>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          対応形式: 画像（JPEG, PNG, WebP, GIF 最大10MB） / PDF / Word (.doc, .docx) / Excel (.xls, .xlsx)
+        <p className="text-[9px] text-[#707070]">
+          {isTemplate
+            ? '対応形式: 画像（JPEG, PNG, WebP, GIF 最大10MB） / PDF'
+            : '対応形式: 画像（JPEG, PNG, WebP, GIF 最大10MB） / PDF / Word (.doc, .docx) / Excel (.xls, .xlsx)'}
         </p>
-        <p className="text-xs text-gray-400 dark:text-gray-500">
-          画像はそのまま採点用に読み込まれ、PDF/Word/Excelは解答テンプレートとして自動登録されます。
-        </p>
+        {!isTemplate && (
+          <p className="text-[9px] text-[#707070]">
+            画像はそのまま採点用に読み込まれ、PDF/Word/Excelは解答テンプレートとして自動登録されます。
+          </p>
+        )}
       </div>
     </div>
   );

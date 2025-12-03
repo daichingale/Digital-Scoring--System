@@ -8,31 +8,24 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import { logServerAuditEvent, AuditEventType } from '@/app/lib/security/audit';
 import { checkRateLimit, loginRateLimiter, getClientIP } from '@/app/lib/security/rateLimit';
 import { verifyPassword } from '@/app/lib/utils/password';
+import { getUserByEmail, verifyUserPassword } from '@/app/lib/db/users';
 
-// 簡易ユーザーストレージ（本番環境ではデータベースを使用）
-// 環境変数から管理者アカウントを読み込む
-const getUsers = () => {
+// 環境変数から管理者アカウントを読み込む（後方互換性のため）
+const getAdminUser = () => {
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
   const adminPasswordHash = process.env.ADMIN_PASSWORD_HASH || '';
   
-  // 開発環境でのデバッグ
-  if (process.env.NODE_ENV === 'development') {
-    console.log('Auth config:', {
-      hasEmail: !!adminEmail,
-      hasPasswordHash: !!adminPasswordHash,
-      email: adminEmail,
-    });
+  if (!adminPasswordHash) {
+    return null;
   }
   
-  return [
-    {
-      id: '1',
-      email: adminEmail,
-      password: adminPasswordHash,
-      role: 'admin',
-      name: '管理者',
-    },
-  ];
+  return {
+    id: 'admin-1',
+    email: adminEmail,
+    password: adminPasswordHash,
+    role: 'admin' as const,
+    name: '管理者',
+  };
 };
 
 export const authOptions: NextAuthOptions = {
@@ -70,8 +63,19 @@ export const authOptions: NextAuthOptions = {
           throw new Error('ログイン試行回数が多すぎます。しばらく待ってから再試行してください。');
         }
 
-        const users = getUsers();
-        const user = users.find((u) => u.email === credentials.email);
+        // IndexedDBからユーザーを取得（クライアントサイドのため、サーバーサイドでは環境変数の管理者アカウントをチェック）
+        // 注意: サーバーサイドではIndexedDBにアクセスできないため、環境変数の管理者アカウントを優先
+        let user: { id: string; email: string; password: string; role: string; name: string } | null = null;
+        
+        // まず環境変数の管理者アカウントをチェック
+        const adminUser = getAdminUser();
+        if (adminUser && adminUser.email === credentials.email) {
+          user = adminUser;
+        } else {
+          // IndexedDBからユーザーを取得（クライアントサイドAPI経由で実装する必要がある）
+          // 現在はサーバーサイドでIndexedDBにアクセスできないため、環境変数の管理者のみサポート
+          // 将来的にはサーバーサイドデータベースに移行
+        }
         
         // デバッグログ
         if (process.env.NODE_ENV === 'development') {
@@ -102,7 +106,7 @@ export const authOptions: NextAuthOptions = {
         // パスワード検証
         if (!user.password) {
           if (process.env.NODE_ENV === 'development') {
-            console.error('ADMIN_PASSWORD_HASHが設定されていません');
+            console.error('パスワードハッシュが設定されていません');
           }
           await logServerAuditEvent(
             AuditEventType.UNAUTHORIZED_ACCESS,

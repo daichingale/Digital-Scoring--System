@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useSession } from 'next-auth/react';
 import { useAnswerTemplateStore } from '@/app/store/answerTemplateStore';
 import { useScoringStore, ScoringImage } from '@/app/store/scoringStore';
 import { useResultStore } from '@/app/store/resultStore';
+import { notifyScoringComplete } from '@/app/lib/notifications/notificationManager';
 import { autoScore, AutoScoreResult } from '@/app/lib/scoring/autoScore';
 
 interface AutoScoringPanelProps {
@@ -11,12 +13,14 @@ interface AutoScoringPanelProps {
 }
 
 export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
+  const { data: session } = useSession();
   const { getCurrentTemplate } = useAnswerTemplateStore();
   const { updateImage } = useScoringStore();
   const { upsertResult } = useResultStore();
   const [scoringResult, setScoringResult] = useState<AutoScoreResult | null>(null);
   const [isScoring, setIsScoring] = useState(false);
   const [strictMode, setStrictMode] = useState(false);
+  const userId = (session?.user as any)?.id || null;
 
   const template = getCurrentTemplate();
 
@@ -67,7 +71,13 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
       earnedPoints,
       percentage,
       scoredAt,
+      userId, // ユーザーIDを設定
     });
+
+    // 採点完了通知（初回のみ）
+    if (!image.score && earnedPoints > 0) {
+      notifyScoringComplete(1, earnedPoints, totalPoints);
+    }
   };
 
   const performAutoScoring = () => {
@@ -109,8 +119,8 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
 
   if (!template) {
     return (
-      <div className="p-4 border rounded-lg bg-yellow-50 dark:bg-yellow-900/20">
-        <p className="text-yellow-800 dark:text-yellow-200">
+      <div className="p-3 border border-[#fbbf24] rounded bg-[#2d2d2d]">
+        <p className="text-[10px] text-[#fbbf24]">
           解答テンプレートが選択されていません。テンプレートを選択してください。
         </p>
       </div>
@@ -119,8 +129,8 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
 
   if (!image.ocrResult) {
     return (
-      <div className="p-4 border rounded-lg bg-gray-50 dark:bg-gray-800">
-        <p className="text-gray-600 dark:text-gray-400">
+      <div className="p-3 border border-[#3a3a3a] rounded bg-[#252525]">
+        <p className="text-[10px] text-[#707070]">
           OCRを実行してから自動採点を行います。
         </p>
       </div>
@@ -128,38 +138,38 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">自動採点結果</h3>
-        <label className="flex items-center gap-2">
+        <h3 className="text-xs font-semibold text-[#e0e0e0]">自動採点結果</h3>
+        <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
             checked={strictMode}
             onChange={(e) => setStrictMode(e.target.checked)}
-            className="w-4 h-4"
+            className="w-3 h-3 accent-[#ff764d]"
           />
-          <span className="text-sm">厳密モード</span>
+          <span className="text-[10px] text-[#a0a0a0]">厳密モード</span>
         </label>
       </div>
 
       {isScoring ? (
         <div className="text-center py-4">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto"></div>
-          <p className="mt-2 text-sm text-gray-600">採点中...</p>
+          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-[#ff764d] mx-auto"></div>
+          <p className="mt-2 text-[10px] text-[#a0a0a0]">採点中...</p>
         </div>
       ) : scoringResult ? (
-        <div className="space-y-4">
-          <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+        <div className="space-y-3">
+          <div className="p-3 bg-[#2d2d2d] border border-[#3a3a3a] rounded">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400">得点</p>
-                <p className="text-3xl font-bold text-blue-600 dark:text-blue-400">
+                <p className="text-[9px] text-[#707070] mb-0.5">得点</p>
+                <p className="text-2xl font-bold text-[#ff764d]">
                   {scoringResult.earnedPoints} / {scoringResult.totalPoints}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-sm text-gray-600 dark:text-gray-400">正答率</p>
-                <p className="text-3xl font-bold text-blue-600 dark:text-blue-400">
+                <p className="text-[9px] text-[#707070] mb-0.5">正答率</p>
+                <p className="text-2xl font-bold text-[#ff764d]">
                   {scoringResult.percentage}%
                 </p>
               </div>
@@ -167,11 +177,11 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
           </div>
 
           {scoringResult.errors.length > 0 && (
-            <div className="p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded">
-              <p className="text-sm font-semibold text-yellow-800 dark:text-yellow-200 mb-1">
+            <div className="p-2 bg-[#2d2d2d] border border-[#fbbf24] rounded">
+              <p className="text-[10px] font-semibold text-[#fbbf24] mb-1">
                 注意事項:
               </p>
-              <ul className="text-sm text-yellow-700 dark:text-yellow-300 list-disc list-inside">
+              <ul className="text-[9px] text-[#fbbf24] list-disc list-inside">
                 {scoringResult.errors.map((error, index) => (
                   <li key={index}>{error}</li>
                 ))}
@@ -179,20 +189,20 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
             </div>
           )}
 
-          <div className="border rounded-lg overflow-hidden">
-            <div className="bg-gray-100 dark:bg-gray-800 px-4 py-2 font-semibold text-sm">
+          <div className="border border-[#3a3a3a] rounded overflow-hidden">
+            <div className="bg-[#2d2d2d] px-3 py-1.5 font-semibold text-[10px] text-[#e0e0e0] border-b border-[#3a3a3a]">
               採点詳細
             </div>
             <div className="max-h-64 overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+              <table className="w-full text-[10px]">
+                <thead className="bg-[#1a1a1a]">
                   <tr>
-                    <th className="px-4 py-2 text-left">問題</th>
-                    <th className="px-4 py-2 text-left">正解</th>
-                    <th className="px-4 py-2 text-left">解答</th>
-                    <th className="px-4 py-2 text-center">判定</th>
-                    <th className="px-4 py-2 text-center">信頼度</th>
-                    <th className="px-4 py-2 text-right">得点</th>
+                    <th className="px-2 py-1.5 text-left text-[#a0a0a0] font-semibold">問題</th>
+                    <th className="px-2 py-1.5 text-left text-[#a0a0a0] font-semibold">正解</th>
+                    <th className="px-2 py-1.5 text-left text-[#a0a0a0] font-semibold">解答</th>
+                    <th className="px-2 py-1.5 text-center text-[#a0a0a0] font-semibold">判定</th>
+                    <th className="px-2 py-1.5 text-center text-[#a0a0a0] font-semibold">信頼度</th>
+                    <th className="px-2 py-1.5 text-right text-[#a0a0a0] font-semibold">得点</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -234,60 +244,60 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
                     return (
                       <tr
                         key={`${result.majorNumber || 0}-${result.questionNumber}-${index}`}
-                        className={`border-t ${
+                        className={`border-t border-[#3a3a3a] ${
                           result.isCorrect
-                            ? 'bg-green-50 dark:bg-green-900/20'
-                            : 'bg-red-50 dark:bg-red-900/20'
+                            ? 'bg-[#1a2a1a]'
+                            : 'bg-[#2a1a1a]'
                         }`}
                       >
-                        <td className="px-4 py-2 font-medium">{questionLabel}</td>
-                        <td className="px-4 py-2">{result.correctAnswer}</td>
-                        <td className="px-4 py-2">{result.studentAnswer}</td>
-                        <td className="px-4 py-2 text-center">
+                        <td className="px-2 py-1.5 font-medium text-[#e0e0e0]">{questionLabel}</td>
+                        <td className="px-2 py-1.5 text-[#a0a0a0]">{result.correctAnswer}</td>
+                        <td className="px-2 py-1.5 text-[#a0a0a0]">{result.studentAnswer}</td>
+                        <td className="px-2 py-1.5 text-center">
                           <button
                             type="button"
                             onClick={handleToggleCorrect}
-                            className={`px-2 py-1 rounded text-xs font-semibold ${
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold transition-colors ${
                               result.isCorrect
-                                ? 'bg-green-500 text-white'
-                                : 'bg-red-500 text-white'
+                                ? 'bg-[#4ade80] text-white hover:bg-[#5ae890]'
+                                : 'bg-[#f87171] text-white hover:bg-[#ff8181]'
                             }`}
                           >
                             {result.isCorrect ? '○' : '×'}
                           </button>
                         </td>
-                        <td className="px-4 py-2 text-center">
+                        <td className="px-2 py-1.5 text-center">
                           {result.confidence !== undefined && (
-                            <div className="flex flex-col items-center gap-1">
+                            <div className="flex flex-col items-center gap-0.5">
                               <span
-                                className={`text-xs font-medium ${
+                                className={`text-[9px] font-medium ${
                                   result.confidence >= 0.9
-                                    ? 'text-green-600 dark:text-green-400'
+                                    ? 'text-[#4ade80]'
                                     : result.confidence >= 0.7
-                                    ? 'text-yellow-600 dark:text-yellow-400'
-                                    : 'text-red-600 dark:text-red-400'
+                                    ? 'text-[#fbbf24]'
+                                    : 'text-[#f87171]'
                                 }`}
                               >
                                 {Math.round(result.confidence * 100)}%
                               </span>
                               {result.similarity !== undefined && result.similarity < result.confidence && (
-                                <span className="text-[10px] text-gray-500 dark:text-gray-400">
+                                <span className="text-[8px] text-[#707070]">
                                   類似度: {Math.round(result.similarity * 100)}%
                                 </span>
                               )}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-2 py-1.5 text-right">
                           <input
                             type="number"
                             min={0}
                             max={result.points}
                             value={result.earnedPoints}
                             onChange={(e) => handleChangeEarnedPoints(e.target.value)}
-                            className="w-16 px-2 py-1 border rounded text-right mr-1"
+                            className="w-12 px-1.5 py-0.5 border border-[#3a3a3a] rounded text-[9px] text-right bg-[#1a1a1a] text-[#e0e0e0] focus:outline-none focus:border-[#ff764d]"
                           />
-                          <span className="text-xs text-gray-600 dark:text-gray-400">
+                          <span className="text-[9px] text-[#707070] ml-1">
                             / {result.points}
                           </span>
                         </td>
@@ -300,8 +310,8 @@ export function AutoScoringPanel({ image }: AutoScoringPanelProps) {
           </div>
         </div>
       ) : (
-        <div className="p-4 border rounded-lg bg-gray-50 dark:bg-gray-800">
-          <p className="text-gray-600 dark:text-gray-400">採点結果がありません</p>
+        <div className="p-3 border border-[#3a3a3a] rounded bg-[#252525]">
+          <p className="text-[10px] text-[#707070]">採点結果がありません</p>
         </div>
       )}
     </div>

@@ -1,21 +1,32 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { useResultStore } from '@/app/store/resultStore';
 import { AuthGuard } from '@/app/components/AuthGuard';
+import { ShortcutHelp } from '@/app/components/ShortcutHelp';
+import { HelpModal } from '@/app/components/HelpModal';
+import { exportToExcel } from '@/app/lib/export/excel';
+import { exportToPDF } from '@/app/lib/export/pdf';
+import { useUserData } from '@/app/hooks/useUserData';
 
 type SortKey = 'classNumber' | 'score' | 'percentage' | 'date';
 type SortOrder = 'asc' | 'desc';
 
 function ResultsPageContent() {
   const { results, clearAll } = useResultStore();
+  const { filterByUser } = useUserData();
   const [classFilter, setClassFilter] = useState<string>('');
   const [testFilter, setTestFilter] = useState<string>('');
   const [sortKey, setSortKey] = useState<SortKey>('classNumber');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+  
+  // ユーザーごとのデータ分離
+  const userResults = filterByUser(results);
 
   const filtered = useMemo(() => {
-    let list = [...results];
+    let list = [...userResults]; // ユーザーごとのデータのみ使用
 
     if (classFilter.trim()) {
       const key = classFilter.trim().toLowerCase();
@@ -47,34 +58,34 @@ function ResultsPageContent() {
       if (sortKey === 'date') {
         return (new Date(a.scoredAt).getTime() - new Date(b.scoredAt).getTime()) * factor;
       }
-      return 0;
-    });
-
-    return list;
-  }, [results, classFilter, testFilter, sortKey, sortOrder]);
+            return 0;
+            });
+            
+            return list;
+          }, [userResults, classFilter, testFilter, sortKey, sortOrder]);
 
   const uniqueClasses = useMemo(
     () =>
       Array.from(
         new Set(
-          results
+          userResults
             .map((r) => r.className || '')
             .filter((v) => v && v.trim().length > 0)
         )
       ).sort((a, b) => a.localeCompare(b, 'ja')),
-    [results]
+    [userResults]
   );
 
   const uniqueTests = useMemo(
     () =>
       Array.from(
         new Set(
-          results
+          userResults
             .map((r) => r.testName || '')
             .filter((v) => v && v.trim().length > 0)
         )
       ).sort((a, b) => a.localeCompare(b, 'ja')),
-    [results]
+    [userResults]
   );
 
   const handleChangeSort = (key: SortKey) => {
@@ -88,61 +99,94 @@ function ResultsPageContent() {
       return;
     }
 
-    const header = [
-      'class',
-      'number',
-      'studentName',
-      'testName',
-      'earnedPoints',
-      'totalPoints',
-      'percentage',
-      'examDate',
-      'scoredAt',
-    ];
+    try {
+      const header = [
+        'class',
+        'number',
+        'studentName',
+        'testName',
+        'earnedPoints',
+        'totalPoints',
+        'percentage',
+        'examDate',
+        'scoredAt',
+      ];
 
-    const rows = filtered.map((r) => [
-      r.className ?? '',
-      r.studentNumber ?? '',
-      r.studentName ?? '',
-      r.testName ?? '',
-      r.earnedPoints,
-      r.totalPoints,
-      r.percentage,
-      r.examDate ?? '',
-      r.scoredAt,
-    ]);
+      const rows = filtered.map((r) => [
+        r.className ?? '',
+        r.studentNumber ?? '',
+        r.studentName ?? '',
+        r.testName ?? '',
+        r.earnedPoints,
+        r.totalPoints,
+        r.percentage,
+        r.examDate ?? '',
+        r.scoredAt,
+      ]);
 
-    const lines = [
-      header.join(','),
-      ...rows.map((cols) =>
-        cols
-          .map((c) => {
-            const v = String(c ?? '');
-            // カンマや改行を含む場合はダブルクォートで囲む
-            if (v.includes(',') || v.includes('\n') || v.includes('"')) {
-              return `"${v.replace(/"/g, '""')}"`;
-            }
-            return v;
-          })
-          .join(',')
-      ),
-    ];
+      const lines = [
+        header.join(','),
+        ...rows.map((cols) =>
+          cols
+            .map((c) => {
+              const v = String(c ?? '');
+              // カンマや改行を含む場合はダブルクォートで囲む
+              if (v.includes(',') || v.includes('\n') || v.includes('"')) {
+                return `"${v.replace(/"/g, '""')}"`;
+              }
+              return v;
+            })
+            .join(',')
+        ),
+      ];
 
-    const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    a.download = `results_${y}${m}${d}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+      const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
+        type: 'text/csv;charset=utf-8;',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      a.download = `results_${y}${m}${d}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('CSV export error:', error);
+      alert('CSVのエクスポートに失敗しました。エラー: ' + (error instanceof Error ? error.message : '不明なエラー'));
+    }
+  };
+
+  const handleExportExcel = () => {
+    if (filtered.length === 0) {
+      alert('エクスポートするデータがありません');
+      return;
+    }
+
+    try {
+      exportToExcel(filtered);
+    } catch (error) {
+      console.error('Excel export error:', error);
+      alert('Excelのエクスポートに失敗しました。エラー: ' + (error instanceof Error ? error.message : '不明なエラー'));
+    }
+  };
+
+  const handleExportPDF = () => {
+    if (filtered.length === 0) {
+      alert('エクスポートするデータがありません');
+      return;
+    }
+
+    try {
+      exportToPDF(filtered);
+    } catch (error) {
+      console.error('PDF export error:', error);
+      alert('PDFのエクスポートに失敗しました。エラー: ' + (error instanceof Error ? error.message : '不明なエラー'));
+    }
   };
 
   const handleClearAll = () => {
@@ -152,43 +196,79 @@ function ResultsPageContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-slate-900">
-      <div className="max-w-6xl mx-auto px-4 py-6 md:py-8 space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
-              採点結果一覧
-            </h1>
-            <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 mt-1">
-              クラスと番号ごとの採点結果を一覧で確認できます。CSVとしてエクスポートも可能です。
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={handleExportCsv}
-              className="inline-flex items-center px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs md:text-sm font-medium hover:bg-sky-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              disabled={filtered.length === 0}
+    <div className="min-h-screen bg-[#1a1a1a]">
+      {/* 上部ヘッダー - Ableton Live風 */}
+      <div className="sticky top-0 z-50 border-b border-[#3a3a3a] bg-[#252525]">
+        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Link
+              href="/"
+              className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors"
             >
-              CSVエクスポート
-            </button>
+              ← トップ
+            </Link>
+            <Link
+              href="/settings"
+              className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors"
+            >
+              設定
+            </Link>
+            <h1 className="text-base font-semibold text-[#e0e0e0]">採点結果一覧</h1>
+                    <span className="text-xs text-[#707070]">
+                      {filtered.length}件
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <ShortcutHelp />
+                    <HelpModal />
+            <div className="flex items-center gap-1">
+              <button
+                onClick={handleExportCsv}
+                className="px-3 py-1.5 text-xs bg-[#2d2d2d] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#444444] hover:border-[#ff764d] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={filtered.length === 0}
+                title="CSV形式でエクスポート"
+              >
+                CSV
+              </button>
+              <button
+                onClick={handleExportExcel}
+                className="px-3 py-1.5 text-xs bg-[#2d2d2d] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#444444] hover:border-[#ff764d] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={filtered.length === 0}
+                title="Excel形式でエクスポート"
+              >
+                Excel
+              </button>
+              <button
+                onClick={handleExportPDF}
+                className="px-3 py-1.5 text-xs bg-[#2d2d2d] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#444444] hover:border-[#ff764d] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={filtered.length === 0}
+                title="PDF形式でエクスポート"
+              >
+                PDF
+              </button>
+            </div>
             <button
               onClick={handleClearAll}
-              className="inline-flex items-center px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs md:text-sm hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-900/30"
+              className="px-3 py-1.5 text-xs border border-[#f87171] text-[#f87171] rounded hover:bg-[#f87171]/10 transition-colors"
             >
               全件削除
             </button>
           </div>
-        </header>
+        </div>
+      </div>
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 space-y-4 shadow-sm">
+      {/* メインコンテンツ */}
+      <div className="max-w-7xl mx-auto px-4 py-6 space-y-4">
+
+        <section className="bg-[#252525] border border-[#3a3a3a] rounded overflow-hidden">
           {/* フィルタ */}
-          <div className="flex flex-wrap gap-3 items-end">
-            <div className="flex flex-col gap-1 text-xs md:text-sm">
-              <label className="text-slate-600 dark:text-slate-300">クラスで絞り込み</label>
+          <div className="px-4 py-3 border-b border-[#3a3a3a] bg-[#1a1a1a] flex flex-wrap gap-3 items-end">
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] text-[#a0a0a0]">クラスで絞り込み</label>
               <select
                 value={classFilter}
                 onChange={(e) => setClassFilter(e.target.value)}
-                className="min-w-[140px] px-3 py-1.5 border rounded-lg bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-xs md:text-sm"
+                className="min-w-[140px] px-3 py-1.5 border border-[#3a3a3a] rounded bg-[#1a1a1a] text-[#e0e0e0] text-xs focus:outline-none focus:ring-1 focus:ring-[#ff764d] focus:border-[#ff764d] transition-all"
               >
                 <option value="">すべてのクラス</option>
                 {uniqueClasses.map((c) => (
@@ -198,12 +278,12 @@ function ResultsPageContent() {
                 ))}
               </select>
             </div>
-            <div className="flex flex-col gap-1 text-xs md:text-sm">
-              <label className="text-slate-600 dark:text-slate-300">テストで絞り込み</label>
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] text-[#a0a0a0]">テストで絞り込み</label>
               <select
                 value={testFilter}
                 onChange={(e) => setTestFilter(e.target.value)}
-                className="min-w-[160px] px-3 py-1.5 border rounded-lg bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-xs md:text-sm"
+                className="min-w-[160px] px-3 py-1.5 border border-[#3a3a3a] rounded bg-[#1a1a1a] text-[#e0e0e0] text-xs focus:outline-none focus:ring-1 focus:ring-[#ff764d] focus:border-[#ff764d] transition-all"
               >
                 <option value="">すべてのテスト</option>
                 {uniqueTests.map((t) => (
@@ -213,42 +293,38 @@ function ResultsPageContent() {
                 ))}
               </select>
             </div>
-            <div className="flex-1" />
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {filtered.length} 件 / 合計 {results.length} 件
-            </div>
           </div>
 
           {/* テーブル */}
-          <div className="overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="min-w-full text-xs md:text-sm bg-white dark:bg-slate-900">
-              <thead className="bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+          <div className="overflow-auto">
+            <table className="min-w-full text-xs">
+              <thead className="bg-[#1a1a1a] text-[#a0a0a0] border-b border-[#3a3a3a]">
                 <tr>
                   <th
-                    className="px-3 py-2 text-left cursor-pointer select-none"
+                    className="px-3 py-2 text-left cursor-pointer select-none hover:text-[#e0e0e0] transition-colors"
                     onClick={() => handleChangeSort('classNumber')}
                   >
-                    クラス / 番号
+                    クラス / 番号 {sortKey === 'classNumber' && (sortOrder === 'asc' ? '↑' : '↓')}
                   </th>
                   <th className="px-3 py-2 text-left">氏名</th>
                   <th className="px-3 py-2 text-left">テスト名</th>
                   <th
-                    className="px-3 py-2 text-right cursor-pointer select-none"
+                    className="px-3 py-2 text-right cursor-pointer select-none hover:text-[#e0e0e0] transition-colors"
                     onClick={() => handleChangeSort('score')}
                   >
-                    得点
+                    得点 {sortKey === 'score' && (sortOrder === 'asc' ? '↑' : '↓')}
                   </th>
                   <th
-                    className="px-3 py-2 text-right cursor-pointer select-none"
+                    className="px-3 py-2 text-right cursor-pointer select-none hover:text-[#e0e0e0] transition-colors"
                     onClick={() => handleChangeSort('percentage')}
                   >
-                    正答率
+                    正答率 {sortKey === 'percentage' && (sortOrder === 'asc' ? '↑' : '↓')}
                   </th>
                   <th
-                    className="px-3 py-2 text-left cursor-pointer select-none"
+                    className="px-3 py-2 text-left cursor-pointer select-none hover:text-[#e0e0e0] transition-colors"
                     onClick={() => handleChangeSort('date')}
                   >
-                    採点日
+                    採点日 {sortKey === 'date' && (sortOrder === 'asc' ? '↑' : '↓')}
                   </th>
                 </tr>
               </thead>
@@ -257,7 +333,7 @@ function ResultsPageContent() {
                   <tr>
                     <td
                       colSpan={6}
-                      className="px-4 py-8 text-center text-slate-500 dark:text-slate-400"
+                      className="px-4 py-8 text-center text-[#707070]"
                     >
                       まだ採点結果がありません。採点ページでテストを採点すると、ここに表示されます。
                     </td>
@@ -266,47 +342,47 @@ function ResultsPageContent() {
                   filtered.map((r) => (
                     <tr
                       key={r.id}
-                      className="border-t border-slate-100 dark:border-slate-800 hover:bg-slate-50/80 dark:hover:bg-slate-800/60"
+                      className="border-t border-[#3a3a3a] hover:bg-[#2d2d2d] transition-colors"
                     >
                       <td className="px-3 py-2">
                         <div className="flex flex-col">
-                          <span className="font-medium text-slate-800 dark:text-slate-100">
+                          <span className="font-medium text-[#e0e0e0]">
                             {r.className || '-'}
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="text-[10px] text-[#707070]">
                             {r.studentNumber != null ? `${r.studentNumber}番` : '番号未設定'}
                           </span>
                         </div>
                       </td>
                       <td className="px-3 py-2">
-                        <span className="text-slate-800 dark:text-slate-100">
+                        <span className="text-[#a0a0a0]">
                           {r.studentName || '（未入力）'}
                         </span>
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex flex-col">
-                          <span className="text-slate-800 dark:text-slate-100">
+                          <span className="text-[#e0e0e0]">
                             {r.testName || 'テスト名未設定'}
                           </span>
                           {r.templateId && (
-                            <span className="text-[11px] text-slate-400">
+                            <span className="text-[9px] text-[#707070]">
                               テンプレートID: {r.templateId.slice(0, 6)}…
                             </span>
                           )}
                         </div>
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <span className="font-semibold text-slate-900 dark:text-slate-50">
+                        <span className="font-semibold text-[#ff764d]">
                           {r.earnedPoints} / {r.totalPoints}
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <span className="text-slate-800 dark:text-slate-100">
+                        <span className="text-[#e0e0e0]">
                           {r.percentage.toFixed(1)}%
                         </span>
                       </td>
                       <td className="px-3 py-2">
-                        <div className="flex flex-col text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-col text-[10px] text-[#707070]">
                           <span>
                             採点日:{' '}
                             {new Date(r.scoredAt).toLocaleDateString('ja-JP', {

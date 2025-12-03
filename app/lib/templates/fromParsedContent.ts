@@ -33,6 +33,15 @@ export function buildTemplateFromParsedContent(
     }
   }
 
+  // デバッグ用: 抽出されたテキストと検出結果をログに出力
+  console.log('[Template Build] Questions found:', questions?.length || 0);
+  console.log('[Template Build] Answers found:', answersMap?.size || 0);
+  if (answersMap && answersMap.size > 0) {
+    console.log('[Template Build] Sample answers:', Array.from(answersMap.entries()).slice(0, 5));
+  } else {
+    console.log('[Template Build] No answers found. Text sample (first 1000 chars):', parsed.text.substring(0, 1000));
+  }
+
   const answerItems: AnswerItem[] = [];
 
   if (questions && questions.length > 0) {
@@ -74,10 +83,19 @@ export function buildTemplateFromParsedContent(
       return a.questionNumber - b.questionNumber;
     });
   } else {
+    // テキスト抽出が不十分な場合、画像として埋め込まれている可能性がある
+    const textLength = parsed.text?.length || 0;
+    if (textLength < 100) {
+      throw new Error('PDFから解答を自動で読み取ることができませんでした。\n\nこのPDFは画像として作成されているため、自動で解答を検出できません。\n\n以下の方法で採点を進めることができます：\n・「見本画像の枠編集」ページで、手動で解答枠を作成してください\n・枠を作成した後、各枠に解答を入力して採点を進めることができます');
+    }
     throw new Error('問題または解答が見つかりませんでした。ファイルの形式を確認してください。');
   }
 
   if (answerItems.length === 0) {
+    const textLength = parsed.text?.length || 0;
+    if (textLength < 100) {
+      throw new Error('PDFから解答を自動で読み取ることができませんでした。\n\nこのPDFは画像として作成されているため、自動で解答を検出できません。\n\n以下の方法で採点を進めることができます：\n・「見本画像の枠編集」ページで、手動で解答枠を作成してください\n・枠を作成した後、各枠に解答を入力して採点を進めることができます');
+    }
     throw new Error('解答が見つかりませんでした');
   }
 
@@ -90,6 +108,7 @@ export function buildTemplateFromParsedContent(
     totalPoints,
   };
 }
+
 
 
 

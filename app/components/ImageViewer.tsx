@@ -6,6 +6,9 @@ import { useOCR } from '@/app/hooks/useOCR';
 import { useScoringStore, ScoringImage } from '@/app/store/scoringStore';
 import { useSettingsStore } from '@/app/store/settingsStore';
 import { AutoScoringPanel } from './AutoScoringPanel';
+import { ImageQualityPanel } from './ImageQualityPanel';
+import { getUserFriendlyErrorMessage } from '@/app/lib/errors/errorMessages';
+import { notifyOCRComplete } from '@/app/lib/notifications/notificationManager';
 
 interface ImageViewerProps {
   image: ScoringImage;
@@ -48,6 +51,7 @@ export function ImageViewer({ image }: ImageViewerProps) {
           }
         } catch (e) {
           // 座標情報の取得に失敗しても続行
+          console.warn('Failed to get OCR annotations:', e);
         }
       }
       
@@ -56,8 +60,13 @@ export function ImageViewer({ image }: ImageViewerProps) {
         processedAt: new Date(),
         scoringDetails: ocrAnnotations ? { ocrAnnotations } : undefined,
       });
+      
+      // OCR完了通知
+      notifyOCRComplete(image.testName || image.file.name);
     } catch (error) {
       console.error('OCR Error:', error);
+      const message = getUserFriendlyErrorMessage(error);
+      alert(`OCR処理に失敗しました: ${message}`);
     }
   };
 
@@ -99,55 +108,55 @@ export function ImageViewer({ image }: ImageViewerProps) {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between p-4 border-b">
-        <div className="flex items-center gap-4">
+      {/* ツールバー - Ableton Live風 */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[#3a3a3a] bg-[#252525]">
+        <div className="flex items-center gap-2">
           <button
             onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}
-            className="px-3 py-1 border rounded"
+            className="px-2 py-1 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
           >
             −
           </button>
-          <span className="text-sm">{(zoom * 100).toFixed(0)}%</span>
+          <span className="text-[10px] text-[#a0a0a0] min-w-[35px] text-center">{(zoom * 100).toFixed(0)}%</span>
           <button
             onClick={() => setZoom((z) => Math.min(3, z + 0.1))}
-            className="px-3 py-1 border rounded"
+            className="px-2 py-1 text-xs bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
           >
             +
           </button>
           <button
             onClick={() => setZoom(1)}
-            className="px-3 py-1 border rounded text-sm"
+            className="px-2 py-1 text-[10px] bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
           >
             リセット
           </button>
-          <div className="flex items-center gap-1 ml-4">
-            <button
-              type="button"
-              onClick={() => rotateBy(-90)}
-              className="px-2 py-1 border rounded text-xs"
-            >
-              ↺ 左90°
-            </button>
-            <button
-              type="button"
-              onClick={() => rotateBy(90)}
-              className="px-2 py-1 border rounded text-xs"
-            >
-              右90° ↻
-            </button>
-          </div>
+          <span className="h-4 w-px bg-[#3a3a3a] mx-1" />
+          <button
+            type="button"
+            onClick={() => rotateBy(-90)}
+            className="px-2 py-1 text-[10px] bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+          >
+            ↺ 左90°
+          </button>
+          <button
+            type="button"
+            onClick={() => rotateBy(90)}
+            className="px-2 py-1 text-[10px] bg-[#252525] border border-[#3a3a3a] text-[#e0e0e0] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+          >
+            右90° ↻
+          </button>
         </div>
         <button
           onClick={handleOCR}
           disabled={isProcessing}
-          className="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600 disabled:opacity-50"
+          className="px-3 py-1.5 bg-[#ff764d] text-white text-[10px] rounded hover:bg-[#ff8c6b] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           {isProcessing ? 'OCR処理中...' : 'OCR実行'}
         </button>
       </div>
       <div
         ref={containerRef}
-        className="relative bg-gray-100 dark:bg-gray-900"
+        className="relative bg-[#1a1a1a]"
         style={{ height: '600px', overflow: 'hidden' }}
         onWheel={handleWheel}
         onMouseDown={handleMouseDown}
@@ -170,14 +179,15 @@ export function ImageViewer({ image }: ImageViewerProps) {
           />
         </div>
       </div>
-      <div className="border-t bg-white dark:bg-gray-800">
+      <div className="border-t border-[#3a3a3a] bg-[#252525]">
+        <ImageQualityPanel image={image} />
         {image.ocrResult && (
-          <div className="p-4 border-b max-h-48 overflow-y-auto">
-            <h3 className="font-semibold mb-2">OCR結果:</h3>
-            <p className="text-sm whitespace-pre-wrap">{image.ocrResult}</p>
+          <div className="p-3 border-b border-[#3a3a3a] max-h-48 overflow-y-auto">
+            <h3 className="text-[10px] font-semibold mb-1.5 text-[#e0e0e0]">OCR結果:</h3>
+            <p className="text-[10px] whitespace-pre-wrap text-[#a0a0a0]">{image.ocrResult}</p>
           </div>
         )}
-        <div className="p-4">
+        <div className="p-3">
           <AutoScoringPanel image={image} />
         </div>
       </div>

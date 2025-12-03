@@ -16,6 +16,7 @@ export interface AnswerTemplate {
   totalPoints: number;
   createdAt: Date;
   updatedAt: Date;
+  userId?: string; // ユーザーID（データ分離用）
 }
 
 interface AnswerTemplateState {

@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
+export interface QuestionBox {
+  id: string;
+  majorNumber?: number;
+  questionNumber: number;
+  // 正規化座標（0-1の範囲、画像の実際のサイズに対する相対座標）
+  xNorm: number;
+  yNorm: number;
+  widthNorm: number;
+  heightNorm: number;
+}
+
 export interface ScoringImage {
   id: string;
   file: File;
@@ -19,6 +30,15 @@ export interface ScoringImage {
   studentName?: string;    // 氏名（任意）
   testName?: string;       // テスト名（例: 数学中間）
   examDate?: string;       // 実施日（YYYY-MM-DD）
+  userId?: string;         // ユーザーID（データ分離用）
+  // レイアウト編集の状態（全画面と通常表示で共有）
+  questionBoxes?: QuestionBox[];
+  // 見本画像フラグ（解答付き解答用紙）
+  isTemplate?: boolean;
+  // 位置補正オフセット（見本の枠を適用した際のズレ補正用）
+  layoutOffset?: { x: number; y: number }; // 正規化座標でのオフセット
+  // ページ番号（見本画像: 1, 2, 3... / 生徒画像: アップロード時に設定）
+  pageNumber?: number;
 }
 
 interface ScoringState {
@@ -41,6 +61,12 @@ export const useScoringStore = create<ScoringState>()(
       
       addImages: async (files) => {
         set({ isLoading: true });
+        // ユーザーIDを取得（クライアントサイドでのみ利用可能）
+        const userId = typeof window !== 'undefined' 
+          ? (await import('next-auth/react')).getSession().then(s => (s?.data?.user as any)?.id || null).catch(() => null)
+          : null;
+        const resolvedUserId = userId ? await userId : null;
+        
         const newImages: ScoringImage[] = await Promise.all(
           files.map(async (file) => {
             const id = `${Date.now()}-${Math.random()
@@ -52,6 +78,7 @@ export const useScoringStore = create<ScoringState>()(
               file,
               url,
               rotation: 0,
+              userId: resolvedUserId || undefined,
             };
           }),
         );

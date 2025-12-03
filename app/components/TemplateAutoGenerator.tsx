@@ -104,31 +104,31 @@ export function TemplateAutoGenerator() {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-semibold">テンプレート自動生成</h3>
-      <p className="text-sm text-gray-600 dark:text-gray-400">
+      <h3 className="text-sm font-semibold text-[#e0e0e0]">テンプレート自動生成</h3>
+      <p className="text-xs text-[#a0a0a0]">
         テストファイル（PDF、Word、Excel）をドラッグ＆ドロップするか、クリックで選択すると、
         問題と解答を自動抽出してテンプレートを作成します。
       </p>
 
       <div className="space-y-4">
         <div>
-          <label className="block text-sm font-medium mb-1">テンプレート名</label>
+          <label className="block text-xs font-medium mb-1 text-[#e0e0e0]">テンプレート名</label>
           <input
             type="text"
             value={templateName}
             onChange={(e) => setTemplateName(e.target.value)}
-            className="w-full px-3 py-2 border rounded"
+            className="w-full px-3 py-2 text-sm bg-[#1a1a1a] border border-[#3a3a3a] rounded text-[#e0e0e0] placeholder-[#707070] focus:outline-none focus:border-[#ff764d]"
             placeholder="例: 数学中間テスト"
           />
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">テストファイル</label>
+          <label className="block text-xs font-medium mb-1 text-[#e0e0e0]">テストファイル</label>
           <div
-            className={`mt-1 border-2 border-dashed rounded-lg p-6 text-center text-sm cursor-pointer transition-colors ${
+            className={`mt-1 border-2 border-dashed rounded-lg p-6 text-center text-xs cursor-pointer transition-colors ${
               isDragging
-                ? 'border-sky-500 bg-sky-50 dark:bg-sky-900/20'
-                : 'border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900'
+                ? 'border-[#ff764d] bg-[#2a1a1a]'
+                : 'border-[#3a3a3a] bg-[#1a1a1a] hover:border-[#4a4a4a]'
             }`}
             onDrop={handleDrop}
             onDragOver={handleDragOver}
@@ -146,12 +146,12 @@ export function TemplateAutoGenerator() {
               disabled={isProcessing}
               className="hidden"
             />
-            <p className="mb-1">
+            <p className="mb-1 text-[#e0e0e0]">
               {isDragging
                 ? 'ここにドロップしてファイルを読み込み'
                 : 'ここにファイルをドラッグ＆ドロップ、またはクリックして選択'}
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-[10px] text-[#707070]">
               対応形式: PDF, Word (.docx), Excel (.xlsx, .xls)
             </p>
           </div>
@@ -159,34 +159,34 @@ export function TemplateAutoGenerator() {
 
         {isProcessing && (
           <div className="text-center py-4">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto"></div>
-            <p className="mt-2 text-sm text-gray-600">処理中...</p>
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#ff764d] mx-auto"></div>
+            <p className="mt-2 text-xs text-[#a0a0a0]">処理中...</p>
           </div>
         )}
 
         {result && (
-          <div className="border rounded-lg p-4 space-y-4">
+          <div className="border border-[#3a3a3a] rounded-lg p-4 space-y-4 bg-[#1a1a1a]">
             <div>
-              <h4 className="font-semibold mb-2">抽出結果</h4>
+              <h4 className="text-sm font-semibold mb-2 text-[#e0e0e0]">抽出結果</h4>
               {result.questions && result.questions.length > 0 && (
-                <p className="text-sm text-gray-600">
+                <p className="text-xs text-[#a0a0a0]">
                   問題数: {result.questions.length}問
                 </p>
               )}
               {result.answers && result.answers.size > 0 && (
-                <p className="text-sm text-gray-600">
+                <p className="text-xs text-[#a0a0a0]">
                   解答数: {result.answers.size}個
                 </p>
               )}
             </div>
 
-            <div className="max-h-48 overflow-y-auto border rounded p-2 bg-gray-50 dark:bg-gray-900">
-              <pre className="text-xs whitespace-pre-wrap">{result.text.substring(0, 1000)}</pre>
+            <div className="max-h-48 overflow-y-auto border border-[#3a3a3a] rounded p-2 bg-[#252525]">
+              <pre className="text-[10px] whitespace-pre-wrap text-[#a0a0a0]">{result.text.substring(0, 1000)}</pre>
             </div>
 
             <button
               onClick={handleGenerateTemplate}
-              className="w-full px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600"
+              className="w-full px-4 py-2 bg-[#4ade80] text-white rounded hover:bg-[#5aee90] transition-colors text-sm font-medium"
             >
               テンプレートを作成
             </button>

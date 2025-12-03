@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 
 interface AuthGuardProps {
   children: React.ReactNode;
-  requiredRole?: 'admin' | 'user';
+  requiredRole?: 'admin' | 'teacher' | 'viewer';
 }
 
 export function AuthGuard({ children, requiredRole }: AuthGuardProps) {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { SessionProvider } from "@/app/providers/SessionProvider";
+import { GlobalImagePolyfill } from "@/app/components/GlobalImagePolyfill";
 
 export const metadata: Metadata = {
   title: "デジタル採点システム",
@@ -13,9 +14,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ja">
-      <body>
-        <SessionProvider>{children}</SessionProvider>
+    <html lang="ja" className="dark">
+      <body className="dark">
+        <SessionProvider>
+          <GlobalImagePolyfill />
+          {children}
+        </SessionProvider>
       </body>
     </html>
   );

@@ -23,6 +23,10 @@
 
 詳細は [TECH_STACK.md](./TECH_STACK.md) を参照してください。
 
+## 進捗管理
+
+実装状況の詳細なチェックリストは [CHECKLIST.md](./CHECKLIST.md) を参照してください。
+
 ## セットアップ
 
 ### 必要な環境

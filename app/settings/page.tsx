@@ -1,191 +1,193 @@
 'use client';
 
-import { useSettingsStore } from '@/app/store/settingsStore';
+import { useSession } from 'next-auth/react';
+import { AuthGuard } from '@/app/components/AuthGuard';
+import { BackupManager } from '@/app/components/BackupManager';
+import { ShortcutSettingsModal } from '@/app/components/ShortcutSettingsModal';
+import { ShortcutHelp } from '@/app/components/ShortcutHelp';
+import { HelpModal } from '@/app/components/HelpModal';
+import { OCRCacheManager } from '@/app/components/OCRCacheManager';
+import Link from 'next/link';
 import { useState } from 'react';
 
-export default function SettingsPage() {
-  const {
-    shortcuts,
-    ocrProvider,
-    autoOCR,
-    imageQuality,
-    updateShortcut,
-    setOCRProvider,
-    setAutoOCR,
-    setImageQuality,
-  } = useSettingsStore();
-
-  const [editingAction, setEditingAction] = useState<string | null>(null);
-  const [tempKey, setTempKey] = useState('');
-
-  const handleStartEdit = (action: string) => {
-    setEditingAction(action);
-    setTempKey(shortcuts[action] || '');
-  };
-
-  const handleSaveShortcut = (action: string) => {
-    if (tempKey.trim()) {
-      updateShortcut(action, tempKey);
-    }
-    setEditingAction(null);
-    setTempKey('');
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent, action: string) => {
-    e.preventDefault();
-    const keys: string[] = [];
-    if (e.ctrlKey || e.metaKey) keys.push('Ctrl');
-    if (e.shiftKey) keys.push('Shift');
-    if (e.altKey) keys.push('Alt');
-    if (e.key && !['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
-      keys.push(e.key);
-    }
-    const keyString = keys.join('+');
-    if (keyString) {
-      setTempKey(keyString);
-    }
-  };
-
-  const shortcutLabels: Record<string, string> = {
-    nextImage: '次の画像',
-    prevImage: '前の画像',
-    saveScore: 'スコア保存',
-    deleteImage: '画像削除',
-    toggleOCR: 'OCR実行',
-    zoomIn: '拡大',
-    zoomOut: '縮小',
-  };
+function SettingsPageContent() {
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as any)?.role === 'admin';
+  const [isShortcutModalOpen, setIsShortcutModalOpen] = useState(false);
 
   return (
-    <div className="min-h-screen p-8">
-      <div className="max-w-4xl mx-auto">
-        <h1 className="text-3xl font-bold mb-8">設定</h1>
+    <div className="min-h-screen bg-[#1a1a1a] text-[#e0e0e0]">
+      {/* ヘッダー */}
+      <div className="sticky top-0 z-50 border-b border-[#3a3a3a] bg-[#252525]">
+        <div className="max-w-full mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Link
+              href="/"
+              className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors"
+            >
+              ← トップ
+            </Link>
+            <h1 className="text-base font-semibold text-[#e0e0e0]">設定</h1>
+          </div>
+          <div className="flex gap-1.5 items-center">
+            <ShortcutHelp />
+            <HelpModal />
+          </div>
+        </div>
+      </div>
 
-        <div className="space-y-8">
-          {/* OCR設定 */}
-          <section className="border rounded-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">OCR設定</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  OCRプロバイダー
-                </label>
-                <select
-                  value={ocrProvider}
-                  onChange={(e) =>
-                    setOCRProvider(
-                      e.target.value as 'tesseract' | 'google-cloud' | 'aws'
-                    )
-                  }
-                  className="w-full px-3 py-2 border rounded"
+      <div className="max-w-4xl mx-auto p-8">
+        <div className="space-y-6">
+          <div className="flex items-center justify-between border-b border-[#3a3a3a] pb-4">
+            <h2 className="text-2xl font-bold">設定</h2>
+            <Link
+              href="/scoring"
+              className="inline-flex items-center px-4 py-2 bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors text-sm font-medium"
+            >
+              採点ページへ →
+            </Link>
+          </div>
+          
+          {/* ユーザー管理（管理者のみ） */}
+          {isAdmin && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-[#e0e0e0]">ユーザー管理</h3>
+                <Link
+                  href="/settings/users"
+                  className="text-sm text-[#ff764d] hover:text-[#ff8c6b] transition-colors"
                 >
-                  <option value="tesseract">Tesseract.js (クライアントサイド)</option>
-                  <option value="google-cloud">Google Cloud Vision API</option>
-                  <option value="aws">AWS Textract</option>
-                </select>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                  {ocrProvider === 'tesseract'
-                    ? 'オフラインで動作しますが、精度はやや低めです'
-                    : '高精度ですが、APIキーの設定が必要です'}
+                  詳細を見る →
+                </Link>
+              </div>
+              <div className="bg-[#252525] border border-[#3a3a3a] rounded p-4">
+                <p className="text-sm text-[#a0a0a0] mb-3">
+                  ユーザーの作成、編集、削除、ロール管理ができます。
                 </p>
+                <Link
+                  href="/settings/users"
+                  className="inline-block px-4 py-2 bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors text-sm font-medium"
+                >
+                  ユーザー管理ページへ
+                </Link>
               </div>
-              <div>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={autoOCR}
-                    onChange={(e) => setAutoOCR(e.target.checked)}
-                    className="w-4 h-4"
-                  />
-                  <span>画像アップロード時に自動でOCRを実行</span>
-                </label>
-              </div>
-            </div>
-          </section>
-
-          {/* 画像品質設定 */}
-          <section className="border rounded-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">画像品質設定</h2>
-            <div>
-              <label className="block text-sm font-medium mb-2">
-                画像品質
-              </label>
-              <select
-                value={imageQuality}
-                onChange={(e) =>
-                  setImageQuality(
-                    e.target.value as 'low' | 'medium' | 'high'
-                  )
-                }
-                className="w-full px-3 py-2 border rounded"
-              >
-                <option value="low">低（高速）</option>
-                <option value="medium">中（バランス）</option>
-                <option value="high">高（高品質）</option>
-              </select>
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* ショートカット設定 */}
-          <section className="border rounded-lg p-6">
-            <h2 className="text-xl font-semibold mb-4">ショートカット設定</h2>
-            <div className="space-y-3">
-              {Object.entries(shortcuts).map(([action, key]) => (
-                <div
-                  key={action}
-                  className="flex items-center justify-between p-3 border rounded"
-                >
-                  <span className="font-medium">
-                    {shortcutLabels[action] || action}
-                  </span>
-                  {editingAction === action ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={tempKey}
-                        onChange={(e) => setTempKey(e.target.value)}
-                        onKeyDown={(e) => handleKeyDown(e, action)}
-                        placeholder="キーを押してください"
-                        className="px-3 py-1 border rounded w-48"
-                        autoFocus
-                      />
-                      <button
-                        onClick={() => handleSaveShortcut(action)}
-                        className="px-3 py-1 bg-blue-500 text-white rounded hover:bg-blue-600"
-                      >
-                        保存
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEditingAction(null);
-                          setTempKey('');
-                        }}
-                        className="px-3 py-1 border rounded"
-                      >
-                        キャンセル
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <kbd className="px-2 py-1 bg-gray-100 dark:bg-gray-800 border rounded text-sm">
-                        {key}
-                      </kbd>
-                      <button
-                        onClick={() => handleStartEdit(action)}
-                        className="px-3 py-1 border rounded hover:bg-gray-50 dark:hover:bg-gray-800"
-                      >
-                        編集
-                      </button>
-                    </div>
-                  )}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#e0e0e0]">キーボードショートカット</h3>
+            </div>
+            <div className="bg-[#252525] border border-[#3a3a3a] rounded p-4">
+              <p className="text-sm text-[#a0a0a0] mb-3">
+                ショートカットキーをカスタマイズできます。
+              </p>
+              <button
+                onClick={() => setIsShortcutModalOpen(true)}
+                className="inline-block px-4 py-2 bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors text-sm font-medium"
+              >
+                ショートカット設定を開く
+              </button>
+            </div>
+          </section>
+
+          {/* データバックアップ */}
+          <section>
+            <BackupManager />
+          </section>
+
+          {/* OCRキャッシュ管理 */}
+          <section className="space-y-4">
+            <div className="bg-[#252525] border border-[#3a3a3a] rounded p-4">
+              <h3 className="text-lg font-semibold text-[#e0e0e0] mb-2">OCRキャッシュ管理</h3>
+              <p className="text-sm text-[#a0a0a0]">
+                OCRキャッシュ管理機能は一時的に無効化されています。
+              </p>
+              <p className="text-xs text-[#707070] mt-2">
+                エラーが発生していたため、一時的に無効化しています。
+              </p>
+            </div>
+            {/* <OCRCacheManager /> */}
+          </section>
+
+          {/* クイックアクション */}
+          <section className="space-y-4">
+            <h3 className="text-lg font-semibold text-[#e0e0e0]">クイックアクション</h3>
+            <div className="grid gap-3 md:grid-cols-2">
+              <Link
+                href="/scoring"
+                className="p-4 bg-[#252525] border border-[#3a3a3a] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#e0e0e0] mb-1">採点ページ</h4>
+                    <p className="text-xs text-[#707070]">画像をアップロードして採点を開始</p>
+                  </div>
+                  <span className="text-[#ff764d] text-lg">→</span>
                 </div>
-              ))}
+              </Link>
+              <Link
+                href="/templates"
+                className="p-4 bg-[#252525] border border-[#3a3a3a] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#e0e0e0] mb-1">解答テンプレート</h4>
+                    <p className="text-xs text-[#707070]">解答テンプレートの作成・管理</p>
+                  </div>
+                  <span className="text-[#ff764d] text-lg">→</span>
+                </div>
+              </Link>
+              <Link
+                href="/results"
+                className="p-4 bg-[#252525] border border-[#3a3a3a] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#e0e0e0] mb-1">採点結果一覧</h4>
+                    <p className="text-xs text-[#707070]">過去の採点結果を確認・エクスポート</p>
+                  </div>
+                  <span className="text-[#ff764d] text-lg">→</span>
+                </div>
+              </Link>
+              <Link
+                href="/"
+                className="p-4 bg-[#252525] border border-[#3a3a3a] rounded hover:bg-[#2d2d2d] hover:border-[#ff764d] transition-all"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#e0e0e0] mb-1">トップページ</h4>
+                    <p className="text-xs text-[#707070]">システムの概要と使い方</p>
+                  </div>
+                  <span className="text-[#ff764d] text-lg">→</span>
+                </div>
+              </Link>
+            </div>
+            <div className="mt-4 p-3 bg-[#1a2a1a] border border-[#4ade80]/30 rounded">
+              <p className="text-xs text-[#a0a0a0]">
+                <span className="text-[#4ade80] font-semibold">✓</span> 採点途中でも、同じブラウザタブ内でのページ遷移では画像データは保持されます。
+                <br />
+                <span className="text-[#f87171] font-semibold">⚠</span> ただし、ブラウザをリロードしたりタブを閉じると、アップロードした画像は失われます。採点結果は「採点結果一覧」に保存されるため、そちらから確認できます。
+              </p>
             </div>
           </section>
         </div>
       </div>
+
+      {/* ショートカット設定モーダル */}
+      <ShortcutSettingsModal
+        isOpen={isShortcutModalOpen}
+        onClose={() => setIsShortcutModalOpen(false)}
+      />
     </div>
   );
 }
 
-
+export default function SettingsPage() {
+  return (
+    <AuthGuard>
+      <SettingsPageContent />
+    </AuthGuard>
+  );
+}
