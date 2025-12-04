@@ -31,7 +31,7 @@
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "react-hotkeys-hook": "^4.4.1",
-    "sharp": "^0.33.0",
+    "sharp": "^0.34.5",
     "tesseract.js": "^5.0.4",
     "xlsx": "^0.18.5",
     "zod": "^3.22.4",
