@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { useSettingsStore } from '@/app/store/settingsStore';
+import { usePathname } from 'next/navigation';
 
 // キーを表示用にフォーマット
 const formatKey = (key: string): string => {
@@ -31,19 +32,20 @@ interface ShortcutDefinition {
   id: string;
   label: string;
   category: 'navigation' | 'editing' | 'layout' | 'other';
+  pages?: string[]; // このショートカットが使えるページ（未指定なら全ページ）
 }
 
 const shortcutDefinitions: ShortcutDefinition[] = [
-  { id: 'nextImage', label: '次の画像', category: 'navigation' },
-  { id: 'prevImage', label: '前の画像', category: 'navigation' },
-  { id: 'saveScore', label: 'スコア保存', category: 'editing' },
-  { id: 'copyBox', label: '枠をコピー', category: 'layout' },
-  { id: 'pasteBox', label: '枠を貼り付け', category: 'layout' },
-  { id: 'deleteBox', label: '枠を削除', category: 'layout' },
-  { id: 'rotateLeft', label: '画像を回転（左）', category: 'editing' },
-  { id: 'rotateRight', label: '画像を回転（右）', category: 'editing' },
-  { id: 'cancelEdit', label: '選択を解除 / 編集をキャンセル', category: 'editing' },
-  { id: 'confirmEdit', label: '問番号編集を確定', category: 'editing' },
+  { id: 'nextImage', label: '次の画像', category: 'navigation', pages: ['/scoring'] },
+  { id: 'prevImage', label: '前の画像', category: 'navigation', pages: ['/scoring'] },
+  { id: 'saveScore', label: 'スコア保存', category: 'editing', pages: ['/scoring'] },
+  { id: 'copyBox', label: '枠をコピー', category: 'layout', pages: ['/scoring'] },
+  { id: 'pasteBox', label: '枠を貼り付け', category: 'layout', pages: ['/scoring'] },
+  { id: 'deleteBox', label: '枠を削除', category: 'layout', pages: ['/scoring'] },
+  { id: 'rotateLeft', label: '画像を回転（左）', category: 'editing', pages: ['/scoring'] },
+  { id: 'rotateRight', label: '画像を回転（右）', category: 'editing', pages: ['/scoring'] },
+  { id: 'cancelEdit', label: '選択を解除 / 編集をキャンセル', category: 'editing', pages: ['/scoring'] },
+  { id: 'confirmEdit', label: '問番号編集を確定', category: 'editing', pages: ['/scoring'] },
 ];
 
 const categoryLabels: Record<string, string> = {
@@ -53,21 +55,38 @@ const categoryLabels: Record<string, string> = {
   other: 'その他',
 };
 
+const pageLabels: Record<string, string> = {
+  '/scoring': '採点ページ',
+  '/results': '結果ページ',
+  '/settings': '設定ページ',
+  '/templates': 'テンプレートページ',
+  '/': 'トップページ',
+};
+
 export function ShortcutHelp() {
   const [isOpen, setIsOpen] = useState(false);
   const { shortcuts } = useSettingsStore();
+  const pathname = usePathname();
 
-  // ショートカット一覧を生成（カスタム設定を反映）
+  // ショートカット一覧を生成（カスタム設定を反映、現在のページで使えるもののみ）
   const shortcutList = useMemo(() => {
-    return shortcutDefinitions.map((def) => {
+    return shortcutDefinitions
+      .filter((def) => {
+        // ページ指定がない場合は全ページで表示
+        if (!def.pages || def.pages.length === 0) return true;
+        // 現在のページが指定されている場合は表示
+        return def.pages.includes(pathname);
+      })
+      .map((def) => {
       const key = shortcuts[def.id] || '';
       return {
         key: formatKey(key),
         description: def.label,
         category: def.category,
       };
-    }).filter((s) => s.key); // キーが設定されているもののみ表示
-  }, [shortcuts]);
+      })
+      .filter((s) => s.key); // キーが設定されているもののみ表示
+  }, [shortcuts, pathname]);
 
   // カテゴリごとにグループ化
   const shortcutsByCategory = useMemo(() => {
@@ -99,7 +118,14 @@ export function ShortcutHelp() {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
+          <div>
           <h3 className="text-base font-semibold text-[#e0e0e0]">キーボードショートカット</h3>
+            {pageLabels[pathname] && (
+              <p className="text-xs text-[#707070] mt-0.5">
+                {pageLabels[pathname]}で使用可能
+              </p>
+            )}
+          </div>
           <button
             onClick={() => setIsOpen(false)}
             className="text-[#707070] hover:text-[#e0e0e0] text-lg transition-colors"

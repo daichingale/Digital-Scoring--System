@@ -12,9 +12,10 @@ import { notifyOCRComplete } from '@/app/lib/notifications/notificationManager';
 
 interface ImageViewerProps {
   image: ScoringImage;
+  onAllQuestionsScored?: () => void; // 全ての問題が採点済みになったときのコールバック
 }
 
-export function ImageViewer({ image }: ImageViewerProps) {
+export function ImageViewer({ image, onAllQuestionsScored }: ImageViewerProps) {
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -188,7 +189,7 @@ export function ImageViewer({ image }: ImageViewerProps) {
           </div>
         )}
         <div className="p-3">
-          <AutoScoringPanel image={image} />
+          <AutoScoringPanel image={image} onAllQuestionsScored={onAllQuestionsScored} />
         </div>
       </div>
     </div>

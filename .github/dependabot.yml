@@ -1,0 +1,66 @@
+# Dependabot設定
+# GitHubが自動的に依存関係の更新を監視し、PRを作成します
+
+version: 2
+updates:
+  # Node.js (npm) の依存関係
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"  # 毎週月曜日にチェック
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 10  # 同時に開けるPRの最大数
+    # reviewers:
+    #   - "your-github-username"  # レビュアーを指定する場合はコメントアウトを外す
+    labels:
+      - "dependencies"
+      - "javascript"
+    commit-message:
+      prefix: "chore"
+      prefix-development: "chore"
+      include: "scope"
+    # パッチ・マイナーバージョンのアップデートのみ（メジャーバージョンは手動）
+    versioning-strategy: increase
+    ignore:
+      # メジャーバージョンアップは手動で行う
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    
+  # Python (pip) の依存関係
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    # reviewers:
+    #   - "your-github-username"  # レビュアーを指定する場合はコメントアウトを外す
+    labels:
+      - "dependencies"
+      - "python"
+    commit-message:
+      prefix: "chore"
+      prefix-development: "chore"
+      include: "scope"
+    versioning-strategy: increase
+    ignore:
+      # メジャーバージョンアップは手動で行う
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # セキュリティ関連のパッケージは慎重に扱う
+      - dependency-name: "fastapi"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "opencv-python-headless"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions の依存関係
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"  # Actionsは月1回チェック
+    labels:
+      - "dependencies"
+      - "github-actions"
+

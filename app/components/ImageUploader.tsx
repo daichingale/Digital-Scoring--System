@@ -401,7 +401,7 @@ export function ImageUploader({ isTemplate = false }: ImageUploaderProps = {}) {
       />
       <div className="space-y-3">
         <svg
-          className="mx-auto h-10 w-10 text-[#707070]"
+          className="mx-auto h-8 w-8 md:h-10 md:w-10 text-[#707070]"
           stroke="currentColor"
           fill="none"
           viewBox="0 0 48 48"
@@ -413,7 +413,7 @@ export function ImageUploader({ isTemplate = false }: ImageUploaderProps = {}) {
             strokeLinejoin="round"
           />
         </svg>
-        <p className="text-xs text-[#a0a0a0]">
+        <p className="text-[10px] md:text-xs text-[#a0a0a0]">
           {isTemplate
             ? '見本画像（画像 / PDF）をドラッグ&ドロップするか、クリックして選択'
             : 'テスト用紙（画像 / PDF / Word / Excel）をドラッグ&ドロップするか、クリックして選択'}
@@ -429,7 +429,7 @@ export function ImageUploader({ isTemplate = false }: ImageUploaderProps = {}) {
             fileInputRef.current?.click();
           }}
           disabled={isLoading}
-          className="px-4 py-2 bg-[#ff764d] text-white text-[10px] rounded hover:bg-[#ff8c6b] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="px-3 md:px-4 py-1.5 md:py-2 bg-[#ff764d] text-white text-[10px] md:text-xs rounded hover:bg-[#ff8c6b] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           {isLoading ? '読み込み中...' : 'ファイルを選択'}
         </button>

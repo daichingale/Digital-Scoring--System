@@ -117,6 +117,36 @@ app/
 
 詳細は [SECURITY.md](./SECURITY.md) を参照してください。
 
+## 依存関係管理
+
+このプロジェクトでは、依存関係の更新を自動化しながら安全性を確保しています。
+
+### 自動更新システム
+
+- **Dependabot**: GitHubが自動的に依存関係を監視し、更新PRを作成
+- **CI/CD**: すべての依存関係更新は自動テストを実行
+- **セキュリティスキャン**: 脆弱性を自動検出
+
+### 更新レベル
+
+- **パッチ更新** (`1.0.0` → `1.0.1`): 自動マージ可能
+- **マイナー更新** (`1.0.0` → `1.1.0`): 手動レビュー
+- **メジャー更新** (`1.0.0` → `2.0.0`): 必須レビュー
+
+### 便利なコマンド
+
+```bash
+# 依存関係の状態を確認
+npm run deps:check              # Node.js
+npm run deps:python-check       # Python
+
+# セキュリティ監査
+npm run deps:audit              # Node.js
+npm run deps:python-audit       # Python
+```
+
+詳細は [DEPENDENCY_MANAGEMENT.md](./DEPENDENCY_MANAGEMENT.md) を参照してください。
+
 ## 開発状況
 
 - [x] プロジェクト初期化

@@ -94,29 +94,30 @@ export function WorkflowHeader() {
       className="sticky top-0 z-50 border-b border-[#3a3a3a] bg-[#252525] transition-all duration-200"
       onMouseEnter={() => setIsExpanded(true)}
       onMouseLeave={() => setIsExpanded(false)}
+      onTouchStart={() => setIsExpanded(true)}
       style={{ minHeight: '48px' }}
     >
-      <div className="max-w-7xl mx-auto px-4 transition-all duration-200 flex items-center" style={{ minHeight: '48px', paddingTop: isExpanded ? '1rem' : '0.5rem', paddingBottom: isExpanded ? '1rem' : '0.5rem' }}>
+      <div className="max-w-7xl mx-auto px-2 md:px-4 transition-all duration-200 flex items-center" style={{ minHeight: '48px', paddingTop: isExpanded ? '1rem' : '0.5rem', paddingBottom: isExpanded ? '1rem' : '0.5rem' }}>
         {!isExpanded ? (
           // コンパクト表示: 現在のステップのみ
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center w-full">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full border-2 border-[#ff764d] bg-[#ff764d]/20 flex items-center justify-center">
-                <div className="w-5 h-5 rounded-full bg-[#ff764d] flex items-center justify-center">
-                  <span className="text-white text-xs font-bold">{activeStep?.number}</span>
+              <div className="w-6 h-6 md:w-8 md:h-8 rounded-full border-2 border-[#ff764d] bg-[#ff764d]/20 flex items-center justify-center">
+                <div className="w-4 h-4 md:w-5 md:h-5 rounded-full bg-[#ff764d] flex items-center justify-center">
+                  <span className="text-white text-[10px] md:text-xs font-bold">{activeStep?.number}</span>
                 </div>
               </div>
-              <span className="text-[#ff764d] text-xs font-medium">
+              <span className="text-[#ff764d] text-[10px] md:text-xs font-medium">
                 {activeStep?.label}
               </span>
-              <span className="text-[#707070] text-[10px]">
+              <span className="text-[#707070] text-[9px] md:text-[10px] hidden sm:inline">
                 ({currentStep} / {steps.length})
               </span>
             </div>
           </div>
         ) : (
           // 展開表示: 全ステップ
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex items-center justify-center gap-1 md:gap-2 overflow-x-auto w-full">
             {steps.map((step, index) => (
               <div key={step.number} className="flex items-center">
                 <div className="flex flex-col items-center gap-1.5">
@@ -124,33 +125,33 @@ export function WorkflowHeader() {
                     href={step.path}
                     className={`flex items-center justify-center transition-all ${
                       step.isActive
-                        ? 'w-10 h-10'
+                        ? 'w-8 h-8 md:w-10 md:h-10'
                         : step.isCompleted
-                        ? 'w-8 h-8'
-                        : 'w-8 h-8'
+                        ? 'w-6 h-6 md:w-8 md:h-8'
+                        : 'w-6 h-6 md:w-8 md:h-8'
                     }`}
                   >
                     {step.isActive ? (
                       // 現在のステップ: ◎ (大きく、強調)
-                      <div className="w-10 h-10 rounded-full border-2 border-[#ff764d] bg-[#ff764d]/20 flex items-center justify-center">
-                        <div className="w-6 h-6 rounded-full bg-[#ff764d] flex items-center justify-center">
-                          <span className="text-white text-sm font-bold">{step.number}</span>
+                      <div className="w-8 h-8 md:w-10 md:h-10 rounded-full border-2 border-[#ff764d] bg-[#ff764d]/20 flex items-center justify-center">
+                        <div className="w-5 h-5 md:w-6 md:h-6 rounded-full bg-[#ff764d] flex items-center justify-center">
+                          <span className="text-white text-xs md:text-sm font-bold">{step.number}</span>
                         </div>
                       </div>
                     ) : step.isCompleted ? (
                       // 完了したステップ: ○ (チェックマーク)
-                      <div className="w-8 h-8 rounded-full border-2 border-[#4ade80] bg-[#4ade80]/20 flex items-center justify-center">
-                        <span className="text-[#4ade80] text-xs font-bold">✓</span>
+                      <div className="w-6 h-6 md:w-8 md:h-8 rounded-full border-2 border-[#4ade80] bg-[#4ade80]/20 flex items-center justify-center">
+                        <span className="text-[#4ade80] text-[10px] md:text-xs font-bold">✓</span>
                       </div>
                     ) : (
                       // 未完了のステップ: ○ (小さく、薄い)
-                      <div className="w-8 h-8 rounded-full border-2 border-[#3a3a3a] bg-[#1a1a1a] flex items-center justify-center">
-                        <span className="text-[#707070] text-xs font-medium">{step.number}</span>
+                      <div className="w-6 h-6 md:w-8 md:h-8 rounded-full border-2 border-[#3a3a3a] bg-[#1a1a1a] flex items-center justify-center">
+                        <span className="text-[#707070] text-[10px] md:text-xs font-medium">{step.number}</span>
                       </div>
                     )}
                   </Link>
                   <span
-                    className={`text-[10px] text-center transition-colors ${
+                    className={`text-[9px] md:text-[10px] text-center transition-colors whitespace-nowrap ${
                       step.isActive
                         ? 'text-[#ff764d] font-medium'
                         : step.isCompleted
@@ -162,8 +163,8 @@ export function WorkflowHeader() {
                   </span>
                 </div>
                 {index < steps.length - 1 && (
-                  <div className="mx-2 flex items-center">
-                    <div className={`h-0.5 w-8 transition-colors ${
+                  <div className="mx-1 md:mx-2 flex items-center">
+                    <div className={`h-0.5 w-4 md:w-8 transition-colors ${
                       step.isCompleted
                         ? 'bg-[#4ade80]'
                         : 'bg-[#3a3a3a]'

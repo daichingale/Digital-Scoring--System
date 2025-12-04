@@ -3,10 +3,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import io
+import logging
 
 import cv2  # type: ignore
 import numpy as np
 from PIL import Image
+
+# ロガーの設定
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.DEBUG)
 
 
 class AnswerMeta(BaseModel):
@@ -514,10 +519,200 @@ async def auto_detect_layout(
   return AutoLayoutResponse(normalizedBoxes=normalized_boxes)
 
 
+@app.post("/layout/similar-detect", response_model=AutoLayoutResponse)
+async def detect_similar_boxes(
+  image: UploadFile = File(...),
+  templateBoxes: str = Form(...),  # JSON文字列: [{xNorm, yNorm, widthNorm, heightNorm}, ...]
+  existingBoxes: Optional[str] = Form(None),  # 既存の枠（重複チェック用・初期版ではほぼ未使用）
+  similarityThreshold: float = Form(0.7),  # 類似度の閾値（0-1）
+):
+  """
+  既存の枠をテンプレートとして、類似した形状の枠を検出（初期のシンプル版）
+  - templateBoxes: 既存の枠の正規化座標の配列（JSON）
+  - existingBoxes: 既存の枠（将来用。ここでは主にログ用途）
+  - similarityThreshold: 類似度の閾値（デフォルト0.7）
+  """
+  raw = await image.read()
+  gray = _load_image_to_gray_bytes(raw)
+  h, w = gray.shape[:2]
+
+  # テンプレート枠をパース
+  import json
+  try:
+    template_boxes = json.loads(templateBoxes)
+    if not template_boxes or len(template_boxes) == 0:
+      logger.warning("テンプレート枠が提供されていません")
+      return AutoLayoutResponse(normalizedBoxes=[])
+  except Exception as e:
+    logger.error(f"テンプレート枠のパースに失敗: {e}")
+    return AutoLayoutResponse(normalizedBoxes=[])
+
+  # 既存の枠をパース（ログ用途のみ・厳密な重複判定はフロント側で実施）
+  existing_boxes_list: List[dict] = []
+  if existingBoxes:
+    try:
+      existing_boxes_list = json.loads(existingBoxes)
+    except Exception:
+      pass  # パース失敗時は無視
+
+  logger.info(
+    f"類似形状検出(シンプル版) テンプレート枠数: {len(template_boxes)}, "
+    f"既存枠数: {len(existing_boxes_list)}, 類似度閾値: {similarityThreshold}"
+  )
+
+  detected_boxes: List[tuple[int, int, int, int]] = []
+
+  # 各テンプレート枠に対して類似形状を検出
+  for template_box in template_boxes:
+    x_norm = template_box.get("xNorm", 0)
+    y_norm = template_box.get("yNorm", 0)
+    width_norm = template_box.get("widthNorm", 0)
+    height_norm = template_box.get("heightNorm", 0)
+
+    # 正規化座標をピクセル座標に変換
+    template_x = int(x_norm * w)
+    template_y = int(y_norm * h)
+    template_w = int(width_norm * w)
+    template_h = int(height_norm * h)
+
+    # テンプレート領域を抽出
+    if (
+      template_x < 0
+      or template_y < 0
+      or template_x + template_w > w
+      or template_y + template_h > h
+    ):
+      continue
+
+    template_roi = gray[template_y : template_y + template_h, template_x : template_x + template_w]
+
+    if template_roi.size == 0:
+      continue
+
+    # === スケールの安全な制限（高速化目的） ===
+    # ベースとなるスケール候補（初期のシンプル版相当）
+    base_scales = [0.8, 1.0, 1.2]
+
+    # テンプレートの大きさと画像サイズから、現実的なスケール範囲を計算
+    # - 小さすぎるテンプレートは 1.0 より小さいスケールをあまり試さない
+    # - すでに大きめのテンプレートは 1.0 より大きいスケールをあまり試さない
+    min_scale_safe = max(0.6, max(10.0 / max(template_w, 1), 10.0 / max(template_h, 1)))
+    max_scale_safe = min(1.4, min(w / max(template_w, 1), h / max(template_h, 1)))
+
+    # ベーススケールから安全範囲内のものだけ採用
+    scales = [s for s in base_scales if min_scale_safe <= s <= max_scale_safe]
+    if not scales:
+      # すべて外れてしまった場合は、1.0 を最低限試す
+      scales = [1.0]
+
+    logger.debug(
+      f"テンプレート x={template_x}, y={template_y}, w={template_w}, h={template_h}, "
+      f"min_scale_safe={min_scale_safe:.2f}, max_scale_safe={max_scale_safe:.2f}, "
+      f"scales={scales}"
+    )
+
+    for scale in scales:
+      scaled_w = int(template_w * scale)
+      scaled_h = int(template_h * scale)
+
+      # スケールが小さすぎる、または大きすぎる場合はスキップ
+      if scaled_w < 10 or scaled_h < 10 or scaled_w > w or scaled_h > h:
+        continue
+
+      # テンプレートをリサイズ
+      scaled_template = cv2.resize(template_roi, (scaled_w, scaled_h), interpolation=cv2.INTER_AREA)
+
+      # テンプレートマッチングを実行
+      result = cv2.matchTemplate(gray, scaled_template, cv2.TM_CCOEFF_NORMED)
+
+      # 閾値以上の類似度を持つ領域を検出
+      locations = np.where(result >= similarityThreshold)
+
+      for pt in zip(*locations[::-1]):  # x, yの順に変換
+        match_x, match_y = pt
+
+        # テンプレート自体の位置を除外（テンプレートの位置に近い場合はスキップ）
+        template_center_x = template_x + template_w / 2
+        template_center_y = template_y + template_h / 2
+        match_center_x = match_x + scaled_w / 2
+        match_center_y = match_y + scaled_h / 2
+
+        distance = ((match_center_x - template_center_x) ** 2 + (match_center_y - template_center_y) ** 2) ** 0.5
+        template_diagonal = (template_w**2 + template_h**2) ** 0.5
+        if distance < template_diagonal * 0.1:
+          # テンプレート自体の位置なのでスキップ
+          continue
+
+        # 既に検出済みの枠と大きく重なっていないかを簡易チェック（IoU）
+        is_duplicate = False
+        for existing in detected_boxes:
+          ex, ey, ew, eh = existing
+
+          xi1 = max(match_x, ex)
+          yi1 = max(match_y, ey)
+          xi2 = min(match_x + scaled_w, ex + ew)
+          yi2 = min(match_y + scaled_h, ey + eh)
+          inter_area = max(0, xi2 - xi1) * max(0, yi2 - yi1)
+          box1_area = scaled_w * scaled_h
+          box2_area = ew * eh
+          union_area = box1_area + box2_area - inter_area
+          iou = inter_area / union_area if union_area > 0 else 0
+
+          # 初期版に近い、ゆるめの重複判定（ほぼ完全に重なっている場合のみ除外）
+          if iou > 0.7:
+            is_duplicate = True
+            break
+
+        if not is_duplicate:
+          detected_boxes.append((match_x, match_y, scaled_w, scaled_h))
+
+  logger.info(f"類似形状検出(シンプル版): {len(detected_boxes)}個の枠を検出")
+  
+  # 正規化座標に変換
+  normalized_boxes: List[NormalizedBox] = []
+  for idx, (x, y, ww, hh) in enumerate(detected_boxes):
+    x_norm = max(0.0, min(1.0, x / float(w)))
+    y_norm = max(0.0, min(1.0, y / float(h)))
+    width_norm = max(0.0, min(1.0, ww / float(w)))
+    height_norm = max(0.0, min(1.0, hh / float(h)))
+    
+    if x_norm + width_norm > 1.0:
+      width_norm = 1.0 - x_norm
+    if y_norm + height_norm > 1.0:
+      height_norm = 1.0 - y_norm
+    
+    normalized_boxes.append(
+      NormalizedBox(
+        id=f"similar-{idx}",
+        majorNumber=None,
+        questionNumber=idx + 1,
+        xNorm=x_norm,
+        yNorm=y_norm,
+        widthNorm=width_norm,
+        heightNorm=height_norm,
+      )
+    )
+  
+  return AutoLayoutResponse(normalizedBoxes=normalized_boxes)
+
+
 if __name__ == "__main__":
   import uvicorn
+  
+  # ログ設定
+  logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+  )
 
-  uvicorn.run(app, host="0.0.0.0", port=8000)
+  uvicorn.run(
+    "main:app",  # 文字列形式で指定（reload有効化のため）
+    host="0.0.0.0", 
+    port=8000,
+    log_level="debug",  # uvicornのログレベルをdebugに設定
+    reload=True  # 開発時: コード変更を自動検出して再起動
+  )
 
 
 

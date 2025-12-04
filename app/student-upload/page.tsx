@@ -40,8 +40,8 @@ function StudentUploadPageContent() {
       <WorkflowHeader />
       {/* ヘッダー */}
       <div className="sticky top-[48px] z-40 border-b border-[#3a3a3a] bg-[#252525]">
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="max-w-7xl mx-auto px-2 md:px-4 py-2.5 flex items-center justify-between gap-2 md:gap-4 flex-wrap">
+          <div className="flex items-center gap-2 md:gap-4 flex-wrap">
             <button
               onClick={() => router.push('/template')}
               className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors cursor-pointer"
@@ -58,7 +58,7 @@ function StudentUploadPageContent() {
 
       {/* メインコンテンツ */}
       <div className="flex-1 flex flex-col overflow-auto">
-        <div className="max-w-4xl mx-auto w-full px-6 py-8 space-y-6">
+        <div className="max-w-4xl mx-auto w-full px-3 md:px-6 py-4 md:py-8 space-y-4 md:space-y-6">
           {/* 説明 */}
           <div className="space-y-2">
             <h2 className="text-lg font-semibold text-[#e0e0e0]">生徒の解答用紙をアップロード</h2>
@@ -87,7 +87,7 @@ function StudentUploadPageContent() {
                   </div>
                 )}
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-4">
                 {studentImages.map((img) => (
                   <div
                     key={img.id}
@@ -112,16 +112,16 @@ function StudentUploadPageContent() {
 
           {/* 次のステップへ */}
           {studentImages.length > 0 && (
-            <div className="flex items-center justify-end gap-2 pt-4 border-t border-[#3a3a3a]">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-4 border-t border-[#3a3a3a]">
               <button
                 onClick={() => router.push('/template')}
-                className="px-4 py-2 text-sm bg-[#2d2d2d] border border-[#3a3a3a] text-[#a0a0a0] rounded hover:bg-[#444444] hover:text-[#e0e0e0] transition-colors"
+                className="px-3 md:px-4 py-1.5 md:py-2 text-xs md:text-sm bg-[#2d2d2d] border border-[#3a3a3a] text-[#a0a0a0] rounded hover:bg-[#444444] hover:text-[#e0e0e0] transition-colors"
               >
                 ← 枠編集に戻る
               </button>
               <button
                 onClick={() => router.push('/position-adjust')}
-                className="px-4 py-2 text-sm bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors font-medium"
+                className="px-3 md:px-4 py-1.5 md:py-2 text-xs md:text-sm bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors font-medium"
               >
                 位置合わせへ進む →
               </button>

@@ -16,6 +16,11 @@ export interface ScoringImage {
   id: string;
   file: File;
   url: string;
+  // 元のファイル（補正前の状態を保持）
+  originalFile?: File;
+  originalUrl?: string;
+  // 補正が適用されているかどうか
+  isProcessed?: boolean;
   // 回転角度（度数法, 0 / 90 / 180 / 270）
   rotation?: number;
   ocrResult?: string;
@@ -49,6 +54,7 @@ interface ScoringState {
   removeImage: (id: string) => void;
   setCurrentImage: (id: string | null) => void;
   updateImage: (id: string, updates: Partial<ScoringImage>) => void;
+  restoreOriginalImage: (id: string) => void; // 元の画像に戻す
   clearAll: () => void;
 }
 
@@ -101,6 +107,9 @@ export const useScoringStore = create<ScoringState>()(
         const image = get().images.find((img) => img.id === id);
         if (image) {
           URL.revokeObjectURL(image.url);
+          if (image.originalUrl) {
+            URL.revokeObjectURL(image.originalUrl);
+          }
         }
         set((state) => ({
           images: state.images.filter((img) => img.id !== id),
@@ -120,8 +129,39 @@ export const useScoringStore = create<ScoringState>()(
         }));
       },
       
+      restoreOriginalImage: (id) => {
+        const image = get().images.find((img) => img.id === id);
+        if (!image || !image.originalFile || !image.originalUrl) {
+          return; // 元の画像がない場合は何もしない
+        }
+
+        // 現在のURLを解放
+        URL.revokeObjectURL(image.url);
+
+        // 元のファイルとURLに戻す
+        set((state) => ({
+          images: state.images.map((img) =>
+            img.id === id
+              ? {
+                  ...img,
+                  file: image.originalFile!,
+                  url: image.originalUrl!,
+                  originalFile: undefined,
+                  originalUrl: undefined,
+                  isProcessed: false,
+                }
+              : img
+          ),
+        }));
+      },
+      
       clearAll: () => {
-        get().images.forEach((img) => URL.revokeObjectURL(img.url));
+        get().images.forEach((img) => {
+          URL.revokeObjectURL(img.url);
+          if (img.originalUrl) {
+            URL.revokeObjectURL(img.originalUrl);
+          }
+        });
         set({ images: [], currentImageId: null });
       },
     }),

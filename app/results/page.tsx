@@ -10,9 +10,11 @@ import { HelpModal } from '@/app/components/HelpModal';
 import { exportToExcel } from '@/app/lib/export/excel';
 import { exportToPDF } from '@/app/lib/export/pdf';
 import { useUserData } from '@/app/hooks/useUserData';
+import { QuestionBasedResultsTable } from '@/app/components/QuestionBasedResultsTable';
 
 type SortKey = 'classNumber' | 'score' | 'percentage' | 'date';
 type SortOrder = 'asc' | 'desc';
+type ViewMode = 'list' | 'question';
 
 function ResultsPageContent() {
   const { results, clearAll } = useResultStore();
@@ -21,6 +23,7 @@ function ResultsPageContent() {
   const [testFilter, setTestFilter] = useState<string>('');
   const [sortKey, setSortKey] = useState<SortKey>('classNumber');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
+  const [viewMode, setViewMode] = useState<ViewMode>('question');
   
   // ユーザーごとのデータ分離
   const userResults = filterByUser(results);
@@ -282,7 +285,13 @@ function ResultsPageContent() {
               <label className="text-[10px] text-[#a0a0a0]">テストで絞り込み</label>
               <select
                 value={testFilter}
-                onChange={(e) => setTestFilter(e.target.value)}
+                onChange={(e) => {
+                  setTestFilter(e.target.value);
+                  // テストを選択したら問題ごとの表形式に自動切り替え
+                  if (e.target.value) {
+                    setViewMode('question');
+                  }
+                }}
                 className="min-w-[160px] px-3 py-1.5 border border-[#3a3a3a] rounded bg-[#1a1a1a] text-[#e0e0e0] text-xs focus:outline-none focus:ring-1 focus:ring-[#ff764d] focus:border-[#ff764d] transition-all"
               >
                 <option value="">すべてのテスト</option>
@@ -293,9 +302,37 @@ function ResultsPageContent() {
                 ))}
               </select>
             </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] text-[#a0a0a0]">表示形式</label>
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setViewMode('question')}
+                  className={`px-3 py-1.5 text-xs rounded transition-colors ${
+                    viewMode === 'question'
+                      ? 'bg-[#ff764d] text-white'
+                      : 'bg-[#2d2d2d] border border-[#3a3a3a] text-[#e0e0e0] hover:bg-[#444444]'
+                  }`}
+                >
+                  問題ごと
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  className={`px-3 py-1.5 text-xs rounded transition-colors ${
+                    viewMode === 'list'
+                      ? 'bg-[#ff764d] text-white'
+                      : 'bg-[#2d2d2d] border border-[#3a3a3a] text-[#e0e0e0] hover:bg-[#444444]'
+                  }`}
+                >
+                  一覧
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* テーブル */}
+          {viewMode === 'question' ? (
+            <QuestionBasedResultsTable results={filtered} testName={testFilter || undefined} />
+          ) : (
           <div className="overflow-auto">
             <table className="min-w-full text-xs">
               <thead className="bg-[#1a1a1a] text-[#a0a0a0] border-b border-[#3a3a3a]">
@@ -400,6 +437,7 @@ function ResultsPageContent() {
               </tbody>
             </table>
           </div>
+          )}
         </section>
       </div>
     </div>

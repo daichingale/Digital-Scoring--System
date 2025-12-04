@@ -21,4 +21,74 @@ body {
   }
 }
 
+/* 縦方向スライダーのスタイル */
+input[type="range"].vertical-slider {
+  -webkit-appearance: slider-vertical;
+  writing-mode: bt-lr; /* IE */
+  -webkit-appearance: slider-vertical; /* WebKit */
+  width: 20px;
+  height: 120px;
+  padding: 0 5px;
+}
+
+input[type="range"].vertical-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ff764d;
+  cursor: pointer;
+  border: 2px solid #1a1a1a;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+input[type="range"].vertical-slider::-webkit-slider-thumb:hover {
+  background: #ff8c6b;
+  transform: scale(1.1);
+}
+
+input[type="range"].vertical-slider::-webkit-slider-runnable-track {
+  width: 4px;
+  background: #3a3a3a;
+  border-radius: 2px;
+}
+
+input[type="range"].vertical-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ff764d;
+  cursor: pointer;
+  border: 2px solid #1a1a1a;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+input[type="range"].vertical-slider::-moz-range-thumb:hover {
+  background: #ff8c6b;
+  transform: scale(1.1);
+}
+
+input[type="range"].vertical-slider::-moz-range-track {
+  width: 4px;
+  background: #3a3a3a;
+  border-radius: 2px;
+}
+
+/* フェードインアニメーション */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out;
+}
+
 

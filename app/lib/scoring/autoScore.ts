@@ -16,6 +16,9 @@ export interface ScoringResult {
   earnedPoints: number;
   confidence?: number; // マッチング信頼度 (0-1)
   similarity?: number; // 類似度 (0-1)
+  // 自動採点か手動か、確認済みかどうか
+  source?: 'auto' | 'manual';
+  verified?: boolean;
 }
 
 export interface AutoScoreResult {
@@ -353,14 +356,90 @@ function compareAnswers(
 }
 
 /**
+ * 記号1文字問題かどうかを判定
+ * - アルファベット（大文字・小文字は区別）
+ * - 数字
+ * - ひらがな / カタカナ
+ */
+function isSymbolQuestion(correctAnswer: string): boolean {
+  const trimmed = correctAnswer.trim();
+  if (trimmed.length !== 1) return false;
+  // アルファベット, 数字, ひらがな, カタカナのみを対象
+  return /[A-Za-z0-9ぁ-んァ-ン]/.test(trimmed);
+}
+
+/**
+ * 記号1文字用の前処理
+ * - 全角英数 → 半角（大文字小文字はそのまま）
+ * - 全角スペース → 半角スペース
+ * - 前後のスペース除去
+ */
+function normalizeForSymbolOneChar(text: string): string {
+  let normalized = text
+    .replace(/[　]/g, ' ')
+    .trim();
+
+  // 全角数字 → 半角数字
+  normalized = normalized.replace(/[０-９]/g, (char) =>
+    String.fromCharCode(char.charCodeAt(0) - 0xFEE0),
+  );
+
+  // 全角英字 → 半角英字（大文字・小文字はそのまま維持）
+  normalized = normalized.replace(/[Ａ-Ｚａ-ｚ]/g, (char) =>
+    String.fromCharCode(char.charCodeAt(0) - 0xFEE0),
+  );
+
+  return normalized;
+}
+
+/**
+ * 記号1文字問題用の比較（大文字・小文字、ひらがな/カタカナを区別）
+ */
+function compareSymbolAnswers(
+  correct: string,
+  student: string,
+): { isCorrect: boolean; similarity: number; confidence: number } {
+  const normCorrect = normalizeForSymbolOneChar(correct);
+  const normStudent = normalizeForSymbolOneChar(student);
+
+  const correctChar = normCorrect.charAt(0) || '';
+  const studentChar = normStudent.charAt(0) || '';
+
+  const isCorrect = correctChar !== '' && correctChar === studentChar;
+  return {
+    isCorrect,
+    similarity: isCorrect ? 1.0 : 0.0,
+    confidence: isCorrect ? 1.0 : 0.0,
+  };
+}
+
+/**
  * 自動採点を実行
+ * - OCRテキストのみ、またはレイアウト情報＋座標付きOCR結果を使って解答抽出
  */
 export function autoScore(
   ocrText: string,
   template: AnswerTemplate,
-  strictMode: boolean = false
+  strictMode: boolean = false,
+  ocrAnnotations?: any[] | null,
+  layoutInfo?: {
+    layoutType: string;
+    containerSize: { width: number; height: number };
+    normalizedBoxes: Array<{
+      id: string;
+      majorNumber?: number;
+      questionNumber: number;
+      xNorm: number;
+      yNorm: number;
+      widthNorm: number;
+      heightNorm: number;
+    }>;
+  } | null,
 ): AutoScoreResult {
-  const studentAnswers = extractAnswersFromOCR(ocrText);
+  const studentAnswers =
+    layoutInfo && ocrAnnotations && ocrAnnotations.length > 0
+      ? extractAnswersFromLayout(ocrText, ocrAnnotations, layoutInfo)
+      : extractAnswersFromOCR(ocrText);
   const results: ScoringResult[] = [];
   const errors: string[] = [];
   
@@ -390,52 +469,64 @@ export function autoScore(
         isCorrect: false,
         points,
         earnedPoints: 0,
+        source: 'auto',
+        verified: false,
       });
       errors.push(`${questionLabel}: 解答が見つかりませんでした`);
       continue;
     }
     
-    const comparison = compareAnswers(correctAnswer, studentAnswer, strictMode);
+    // 記号1文字問題かどうかを判定
+    const isSymbol = isSymbolQuestion(correctAnswer);
+
+    const comparison = isSymbol
+      ? compareSymbolAnswers(correctAnswer, studentAnswer)
+      : compareAnswers(correctAnswer, studentAnswer, strictMode);
     const { isCorrect, similarity, confidence } = comparison;
     
-    // 部分点の自動計算（類似度と部分一致に基づく）
+    // 部分点の自動計算
     let earned = 0;
-    if (isCorrect) {
-      earned = points;
+    if (isSymbol) {
+      // 記号1文字問題は部分点なし（○ or ×）
+      earned = isCorrect ? points : 0;
     } else {
-      // 部分点の計算ロジック
-      const normalizedCorrect = normalizeAnswer(correctAnswer);
-      const normalizedStudent = normalizeAnswer(studentAnswer);
-      
-      // 1. 類似度が90%以上: 満点
-      if (similarity >= 0.9) {
+      if (isCorrect) {
         earned = points;
-      }
-      // 2. 類似度が70%以上: 類似度に応じた部分点（最大90%）
-      else if (similarity >= 0.7) {
-        earned = Math.round(points * similarity * 0.9);
-      }
-      // 3. 類似度が50%以上: 類似度に応じた部分点（最大70%）
-      else if (similarity >= 0.5) {
-        earned = Math.round(points * similarity * 0.7);
-      }
-      // 4. 部分一致: 正解の一部が含まれている場合
-      else if (normalizedCorrect.includes(normalizedStudent) || normalizedStudent.includes(normalizedCorrect)) {
-        const partialRatio = Math.min(
-          normalizedStudent.length / normalizedCorrect.length,
-          normalizedCorrect.length / normalizedStudent.length
-        );
-        earned = Math.round(points * partialRatio * 0.5); // 最大50%の部分点
-      }
-      // 5. 数字が近い場合（数値問題）
-      else {
-        const correctNum = parseFloat(normalizedCorrect);
-        const studentNum = parseFloat(normalizedStudent);
-        if (!isNaN(correctNum) && !isNaN(studentNum) && correctNum !== 0) {
-          const numDiff = Math.abs(correctNum - studentNum);
-          const numRatio = Math.max(0, 1 - numDiff / Math.abs(correctNum));
-          if (numRatio >= 0.5) {
-            earned = Math.round(points * numRatio * 0.6); // 最大60%の部分点
+      } else {
+        // 部分点の計算ロジック
+        const normalizedCorrect = normalizeAnswer(correctAnswer);
+        const normalizedStudent = normalizeAnswer(studentAnswer);
+        
+        // 1. 類似度が90%以上: 満点
+        if (similarity >= 0.9) {
+          earned = points;
+        }
+        // 2. 類似度が70%以上: 類似度に応じた部分点（最大90%）
+        else if (similarity >= 0.7) {
+          earned = Math.round(points * similarity * 0.9);
+        }
+        // 3. 類似度が50%以上: 類似度に応じた部分点（最大70%）
+        else if (similarity >= 0.5) {
+          earned = Math.round(points * similarity * 0.7);
+        }
+        // 4. 部分一致: 正解の一部が含まれている場合
+        else if (normalizedCorrect.includes(normalizedStudent) || normalizedStudent.includes(normalizedCorrect)) {
+          const partialRatio = Math.min(
+            normalizedStudent.length / normalizedCorrect.length,
+            normalizedCorrect.length / normalizedStudent.length
+          );
+          earned = Math.round(points * partialRatio * 0.5); // 最大50%の部分点
+        }
+        // 5. 数字が近い場合（数値問題）
+        else {
+          const correctNum = parseFloat(normalizedCorrect);
+          const studentNum = parseFloat(normalizedStudent);
+          if (!isNaN(correctNum) && !isNaN(studentNum) && correctNum !== 0) {
+            const numDiff = Math.abs(correctNum - studentNum);
+            const numRatio = Math.max(0, 1 - numDiff / Math.abs(correctNum));
+            if (numRatio >= 0.5) {
+              earned = Math.round(points * numRatio * 0.6); // 最大60%の部分点
+            }
           }
         }
       }
@@ -453,6 +544,8 @@ export function autoScore(
       earnedPoints: earned,
       similarity: Math.round(similarity * 1000) / 1000, // 小数点3桁まで
       confidence: Math.round(confidence * 1000) / 1000,
+      source: 'auto',
+      verified: false,
     });
   }
   

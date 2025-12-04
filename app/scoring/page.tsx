@@ -15,6 +15,9 @@ import { WorkflowHeader } from '@/app/components/WorkflowHeader';
 import { useScoringStore } from '@/app/store/scoringStore';
 import { useShortcuts } from '@/app/hooks/useShortcuts';
 import { AuthGuard } from '@/app/components/AuthGuard';
+import { ScoringCompletionButton } from '@/app/components/ScoringCompletionButton';
+import { ScoringProgressBar } from '@/app/components/ScoringProgressBar';
+import { ViewModeIndicator } from '@/app/components/ViewModeIndicator';
 import { useState, useRef, useEffect } from 'react';
 import { generateMockImages } from '@/app/lib/dev/mockImage';
 import { useSearchParams } from 'next/navigation';
@@ -139,8 +142,8 @@ function ScoringPageContent() {
       <WorkflowHeader />
       {/* 上部ヘッダー - Ableton Live風（常に表示） */}
       <div className="sticky top-[49px] z-40 border-b border-[#3a3a3a] bg-[#252525]">
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="max-w-7xl mx-auto px-2 md:px-4 py-2.5 flex items-center justify-between gap-2 md:gap-4">
+          <div className="flex items-center gap-2 md:gap-4">
                     <Link
                       href="/"
                       className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors"
@@ -154,6 +157,7 @@ function ScoringPageContent() {
                       設定
                     </Link>
                     <h1 className="text-base font-semibold text-[#e0e0e0]">採点</h1>
+                    {currentImage && <ViewModeIndicator mode={viewMode} />}
             <span className="text-xs text-[#707070]">
               {totalImages > 0 ? `${currentIndex + 1} / ${totalImages}` : '画像が未選択です'}
             </span>
@@ -161,6 +165,18 @@ function ScoringPageContent() {
                   <div className="flex gap-1.5 items-center">
                     <ShortcutHelp />
                     <HelpModal />
+                    {viewMode === 'scoring' && totalImages > 0 && (
+                      <>
+                        <span className="h-4 w-px bg-[#3a3a3a] mx-1" />
+                        <Link
+                          href="/results"
+                          className="px-3 py-1.5 text-xs bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors flex items-center gap-1 font-semibold"
+                        >
+                          <span>✓</span>
+                          採点完了
+                        </Link>
+                      </>
+                    )}
                     <span className="h-4 w-px bg-[#3a3a3a] mx-1" />
                     <button
                       onClick={() => {
@@ -208,9 +224,11 @@ function ScoringPageContent() {
       </div>
 
       {/* メインエリア - Gmail風3ペインレイアウト */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+        {/* 全体の採点進捗バー */}
+        {studentImages.length > 0 && <ScoringProgressBar />}
         {/* 左サイドバー：ナビゲーション */}
-        <aside className="w-48 border-r border-[#3a3a3a] bg-[#1a1a1a] flex flex-col">
+        <aside className="w-full md:w-48 border-r border-[#3a3a3a] bg-[#1a1a1a] flex flex-col md:flex-col">
           <div className="p-3 border-b border-[#3a3a3a] bg-[#252525]">
             <h2 className="text-xs font-semibold text-[#e0e0e0] mb-2">ナビゲーション</h2>
           </div>
@@ -399,7 +417,7 @@ function ScoringPageContent() {
         </aside>
 
         {/* 中央列：アップロード済み解答一覧 */}
-        <section className="w-64 border-r border-[#3a3a3a] flex-shrink-0">
+        <section className="hidden md:block w-64 border-r border-[#3a3a3a] flex-shrink-0">
           <ImageList 
             onSelectImage={setCurrentImage} 
             currentImageId={currentImageId}
@@ -430,7 +448,17 @@ function ScoringPageContent() {
                     </span>
                   )}
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-1 items-center">
+                  {viewMode === 'scoring' && (
+                    <Link
+                      href="/results"
+                      className="px-3 py-1.5 text-xs bg-[#ff764d] text-white rounded hover:bg-[#ff8c6b] transition-colors flex items-center gap-1"
+                    >
+                      <span>✓</span>
+                      採点完了
+                    </Link>
+                  )}
+                  <span className="h-4 w-px bg-[#3a3a3a] mx-1" />
                   {templateImage && !currentImage.isTemplate && (
                     <button
                       onClick={() => setViewMode('cropped')}
@@ -483,7 +511,29 @@ function ScoringPageContent() {
                     studentImageId={currentImage.id}
                   />
                 ) : viewMode === 'scoring' ? (
-                  <ImageViewer image={currentImage} />
+                  <div className="h-full flex flex-col">
+                    <div className="flex-1 overflow-hidden">
+                      <ImageViewer 
+                        image={currentImage} 
+                        onAllQuestionsScored={() => {
+                          // 全ての問題が採点済みになったら、次の画像に移動
+                          if (currentIndex < filteredStudentImages.length - 1) {
+                            setTimeout(() => {
+                              setCurrentImage(filteredStudentImages[currentIndex + 1].id);
+                            }, 500);
+                          }
+                        }}
+                      />
+                    </div>
+                    <ScoringCompletionButton
+                      currentImageId={currentImage.id}
+                      onNextQuestion={() => {
+                        if (currentIndex < filteredStudentImages.length - 1) {
+                          setCurrentImage(filteredStudentImages[currentIndex + 1].id);
+                        }
+                      }}
+                    />
+                  </div>
                 ) : (
                   <div className="h-full overflow-auto p-4">
                     <QuestionLayoutEditor 

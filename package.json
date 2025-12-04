@@ -6,7 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "deps:check": "npm outdated",
+    "deps:update": "npm update",
+    "deps:audit": "npm audit",
+    "deps:audit-fix": "npm audit fix",
+    "deps:python-check": "cd backend && pip list --outdated",
+    "deps:python-audit": "cd backend && pip install pip-audit && pip-audit --requirement requirements.txt"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.0.1",

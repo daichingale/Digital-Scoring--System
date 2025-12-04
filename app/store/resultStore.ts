@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { ScoringResult } from '@/app/lib/scoring/autoScore';
 
 export interface ResultRecord {
   id: string; // 内部ID
@@ -15,6 +16,7 @@ export interface ResultRecord {
   percentage: number;
   scoredAt: string; // ISO文字列
   userId?: string; // ユーザーID（データ分離用）
+  questionResults?: ScoringResult[]; // 問題ごとの詳細
 }
 
 interface ResultState {

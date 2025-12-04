@@ -41,4 +41,20 @@ next-env.d.ts
 *.swp
 *.swo
 
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+backend/venv/
+backend/env/
+backend/.venv
+backend/*.egg-info/
+backend/dist/
+backend/build/
+backend/.pytest_cache/
+*.pyc
+pip-audit-report.json
+
 

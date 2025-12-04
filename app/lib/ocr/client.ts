@@ -1,30 +1,21 @@
-import { createWorker } from 'tesseract.js';
+import { getOCRWorkerManager } from './worker';
 
 export interface OCRResult {
   text: string;
   confidence: number;
 }
 
-let worker: ReturnType<typeof createWorker> | null = null;
-
 /**
- * Tesseract.jsを使用したクライアントサイドOCR
+ * Tesseract.jsを使用したクライアントサイドOCR（Web Worker使用）
  */
 export async function recognizeText(
   imageFile: File | string,
-  language: string = 'jpn'
+  language: string = 'jpn',
+  onProgress?: (progress: number) => void
 ): Promise<OCRResult> {
   try {
-    if (!worker) {
-      worker = await createWorker(language);
-    }
-
-    const { data } = await worker.recognize(imageFile);
-    
-    return {
-      text: data.text,
-      confidence: data.confidence,
-    };
+    const workerManager = getOCRWorkerManager();
+    return await workerManager.recognize(imageFile, onProgress);
   } catch (error) {
     console.error('OCR Error:', error);
     throw new Error('OCR処理に失敗しました');
@@ -35,10 +26,8 @@ export async function recognizeText(
  * Workerを終了してリソースを解放
  */
 export async function terminateOCRWorker() {
-  if (worker) {
-    await worker.terminate();
-    worker = null;
-  }
+  const { terminateOCRWorker: terminate } = await import('./worker');
+  await terminate();
 }
 
 

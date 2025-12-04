@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
     // 画像は将来のOpenCV連携用に受け取っておく（現時点では内容は使わない）
     const file = formData.get('image') as File | null;
     const templateMetaJson = formData.get('templateMeta') as string | null;
+    const paramsJson = formData.get('params') as string | null;
 
     if (!file) {
       return NextResponse.json(
@@ -52,6 +53,9 @@ export async function POST(request: NextRequest) {
       backendForm.append('image', file);
       if (templateMetaJson) {
         backendForm.append('templateMeta', templateMetaJson);
+      }
+      if (paramsJson) {
+        backendForm.append('params', paramsJson);
       }
 
       const backendRes = await fetch(`${backendUrl}/layout/auto-detect`, {

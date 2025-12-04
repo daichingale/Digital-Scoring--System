@@ -322,10 +322,10 @@ function PositionAdjustPageContent() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="max-w-7xl mx-auto p-3 md:p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-6">
           {/* メインエリア：位置合わせエディタ */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 order-2 lg:order-1">
             <div className="bg-[#252525] border border-[#3a3a3a] rounded p-4">
               <div className="mb-4">
                 <h2 className="text-sm font-semibold text-[#e0e0e0] mb-2">位置合わせ</h2>
@@ -344,7 +344,7 @@ function PositionAdjustPageContent() {
                   </span>
                 </div>
               </div>
-              <div className="border border-[#3a3a3a] rounded bg-[#1a1a1a] min-h-[600px]">
+              <div className="border border-[#3a3a3a] rounded bg-[#1a1a1a] min-h-[400px] md:min-h-[600px]">
                 <QuestionLayoutEditor
                   image={currentStudentImage}
                   readOnly={true}
@@ -356,7 +356,7 @@ function PositionAdjustPageContent() {
           </div>
 
           {/* サイドバー：画像調整 */}
-          <div className="space-y-4">
+          <div className="space-y-4 order-1 lg:order-2">
             {/* 回転 */}
             <div className="bg-[#252525] border border-[#3a3a3a] rounded p-4">
               <h3 className="text-sm font-semibold text-[#e0e0e0] mb-3">画像の回転</h3>

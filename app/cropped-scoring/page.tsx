@@ -741,8 +741,8 @@ function CroppedScoringPageContent() {
       )}
       {/* ヘッダー */}
       <div className="sticky top-[48px] z-40 border-b border-[#3a3a3a] bg-[#252525]">
-        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="max-w-7xl mx-auto px-2 md:px-4 py-2.5 flex items-center justify-between gap-2 md:gap-4 flex-wrap">
+          <div className="flex items-center gap-2 md:gap-4 flex-wrap">
             <Link
               href="/position-adjust"
               className="text-xs text-[#a0a0a0] hover:text-[#e0e0e0] transition-colors"
@@ -752,10 +752,10 @@ function CroppedScoringPageContent() {
             <h1 className="text-base font-semibold text-[#e0e0e0]">切り出し採点</h1>
             
             {/* モード切り替え */}
-            <div className="flex items-center gap-2 border-l border-r border-[#3a3a3a] px-4">
+            <div className="flex items-center gap-1 md:gap-2 border-l border-r border-[#3a3a3a] px-2 md:px-4">
               <button
                 onClick={() => setScoringMode('by-question')}
-                className={`px-3 py-1 text-xs rounded transition-colors ${
+                className={`px-2 md:px-3 py-1 text-[10px] md:text-xs rounded transition-colors ${
                   scoringMode === 'by-question'
                     ? 'bg-[#ff764d] text-white'
                     : 'bg-[#1a1a1a] text-[#707070] hover:bg-[#2d2d2d]'
@@ -765,7 +765,7 @@ function CroppedScoringPageContent() {
               </button>
               <button
                 onClick={() => setScoringMode('by-student')}
-                className={`px-3 py-1 text-xs rounded transition-colors ${
+                className={`px-2 md:px-3 py-1 text-[10px] md:text-xs rounded transition-colors ${
                   scoringMode === 'by-student'
                     ? 'bg-[#ff764d] text-white'
                     : 'bg-[#1a1a1a] text-[#707070] hover:bg-[#2d2d2d]'
@@ -777,39 +777,42 @@ function CroppedScoringPageContent() {
 
             {/* 表示モード切り替え（問題毎モード時のみ表示） */}
             {scoringMode === 'by-question' && (
-              <div className="flex items-center gap-2 border-r border-[#3a3a3a] px-4">
+              <div className="flex items-center gap-1 md:gap-2 border-r border-[#3a3a3a] px-2 md:px-4">
                 <button
                   onClick={() => setDisplayMode('horizontal')}
-                  className={`px-3 py-1 text-xs rounded transition-colors ${
+                  className={`px-2 md:px-3 py-1 text-[10px] md:text-xs rounded transition-colors ${
                     displayMode === 'horizontal'
                       ? 'bg-[#ff764d] text-white'
                       : 'bg-[#1a1a1a] text-[#707070] hover:bg-[#2d2d2d]'
                   }`}
                   title="横スクロール表示"
                 >
-                  📜 横スクロール
+                  <span className="hidden sm:inline">📜 横スクロール</span>
+                  <span className="sm:hidden">📜</span>
                 </button>
                 <button
                   onClick={() => setDisplayMode('grid')}
-                  className={`px-3 py-1 text-xs rounded transition-colors ${
+                  className={`px-2 md:px-3 py-1 text-[10px] md:text-xs rounded transition-colors ${
                     displayMode === 'grid'
                       ? 'bg-[#ff764d] text-white'
                       : 'bg-[#1a1a1a] text-[#707070] hover:bg-[#2d2d2d]'
                   }`}
                   title="グリッド表示"
                 >
-                  ⬜ グリッド
+                  <span className="hidden sm:inline">⬜ グリッド</span>
+                  <span className="sm:hidden">⬜</span>
                 </button>
                 <button
                   onClick={() => setDisplayMode('large')}
-                  className={`px-3 py-1 text-xs rounded transition-colors ${
+                  className={`px-2 md:px-3 py-1 text-[10px] md:text-xs rounded transition-colors ${
                     displayMode === 'large'
                       ? 'bg-[#ff764d] text-white'
                       : 'bg-[#1a1a1a] text-[#707070] hover:bg-[#2d2d2d]'
                   }`}
                   title="拡大表示"
                 >
-                  🔍 拡大
+                  <span className="hidden sm:inline">🔍 拡大</span>
+                  <span className="sm:hidden">🔍</span>
                 </button>
                 {/* 横スクロールモード切り替え（横スクロール表示時のみ） */}
                 {displayMode === 'horizontal' && (
@@ -1295,7 +1298,7 @@ function CroppedScoringPageContent() {
                 </div>
               ) : displayMode === 'grid' ? (
                 // グリッド表示（画面幅に合わせて自動調整）
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
                   {studentImages.map((student, index) => {
                     const cropUrl = studentCropUrls.get(student.id);
                     const scoreKey = `${student.id}-${currentQuestionKey}`;
@@ -1553,7 +1556,7 @@ function CroppedScoringPageContent() {
               {/* 全問題の一覧 */}
               <div className="mt-6 space-y-2">
                 <h4 className="text-xs font-semibold text-[#e0e0e0]">全問題</h4>
-                <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1 md:gap-2">
                   {sortedBoxes.map((box) => {
                     const questionKey = `${box.majorNumber || ''}-${box.questionNumber}`;
                     const scoredCount = getScoredCountForQuestion(box.questionNumber);

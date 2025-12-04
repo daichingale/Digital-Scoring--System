@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useScoringStore } from '@/app/store/scoringStore';
+import { getCachedCroppedImage, cacheCroppedImage } from '@/app/lib/image/croppedImageCache';
 
 interface CroppedImage {
   questionNumber: number;
@@ -47,6 +48,30 @@ export function CroppedScoringView({ templateImageId, studentImageId }: { templa
 
       // 各枠を切り出し
       for (const box of templateImage.questionBoxes) {
+        const offset = studentImage.layoutOffset || { x: 0, y: 0 };
+        
+        // キャッシュをチェック
+        const cacheKey = {
+          templateImageId: templateImage.id,
+          studentImageId: studentImage.id,
+          questionNumber: box.questionNumber,
+          majorNumber: box.majorNumber,
+          layoutOffset: offset,
+        };
+        
+        const cached = await getCachedCroppedImage(cacheKey);
+        
+        if (cached) {
+          // キャッシュから取得
+          crops.push({
+            questionNumber: box.questionNumber,
+            majorNumber: box.majorNumber,
+            templateImage: cached.templateImage,
+            studentImage: cached.studentImage,
+          });
+          continue;
+        }
+
         // 見本の切り出し
         const templateCrop = await cropImage(
           templateImg,
@@ -57,7 +82,6 @@ export function CroppedScoringView({ templateImageId, studentImageId }: { templa
         );
 
         // 生徒の切り出し（位置補正オフセットを考慮）
-        const offset = studentImage.layoutOffset || { x: 0, y: 0 };
         const studentX = (box.xNorm + offset.x) * studentImg.naturalWidth;
         const studentY = (box.yNorm + offset.y) * studentImg.naturalHeight;
         const studentWidth = box.widthNorm * studentImg.naturalWidth;
@@ -70,6 +94,9 @@ export function CroppedScoringView({ templateImageId, studentImageId }: { templa
           studentWidth,
           studentHeight
         );
+
+        // キャッシュに保存
+        await cacheCroppedImage(cacheKey, templateCrop, studentCrop);
 
         crops.push({
           questionNumber: box.questionNumber,
