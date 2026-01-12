@@ -15,7 +15,7 @@
     "deps:python-audit": "cd backend && pip install pip-audit && pip-audit --requirement requirements.txt"
   },
   "dependencies": {
-    "@tanstack/react-virtual": "^3.0.1",
+    "@tanstack/react-virtual": "^3.13.18",
     "bcryptjs": "^2.4.3",
     "crypto-js": "^4.2.0",
     "framer-motion": "^11.0.0",
