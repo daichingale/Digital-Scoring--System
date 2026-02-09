@@ -40,7 +40,7 @@
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/crypto-js": "^4.2.2",
-    "@types/node": "^20.11.0",
+    "@types/node": "^20.19.33",
     "@types/pdf-parse": "^1.1.4",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
